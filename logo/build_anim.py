@@ -48,7 +48,8 @@ def runner_state(t):
     if t < RUN_T1:
         u = seg(t, RUN_T0, RUN_T1)
         x = X0 + (XJ - X0) * u
-        pose = "run_a" if int(t / 0.15) % 2 == 0 else "run_b"
+        # 4-phase cycle: stride, passing, stride, passing
+        pose = ["stride", "pass", "stride2", "pass"][int(t / 0.13) % 4]
         return pose, x, GROUND
     if t < CRO_T1:
         return "crouch", XJ, GROUND
@@ -76,14 +77,27 @@ def stick(parts, head=(0, -118), hr=13):
             f' stroke-linecap="round" stroke-linejoin="round"/>')
 
 POSES = {
- "run_a": stick([
-    [(0,-92),(20,-78),(30,-60)], [(0,-92),(-18,-80),(-26,-66)],
-    [(0,-105),(0,-62)], [(0,-62),(24,-38),(36,-4)], [(0,-62),(-20,-40),(-30,-6)],
-  ]),
- "run_b": stick([
-    [(0,-92),(-20,-78),(-30,-60)], [(0,-92),(18,-80),(26,-66)],
-    [(0,-105),(0,-62)], [(0,-62),(-24,-38),(-36,-4)], [(0,-62),(20,-40),(30,-6)],
-  ]),
+ # right leg driving forward, left trailing back & lifted; torso leans
+ "stride": stick([
+    [(3,-90),(20,-80),(26,-64)], [(3,-90),(-12,-78),(-24,-66)],
+    [(2,-102),(5,-60)],
+    [(5,-60),(24,-40),(34,-8)],       # front leg reaches
+    [(5,-60),(-8,-38),(-26,-22)],     # back leg bent, foot off ground
+  ], head=(5,-114)),
+ # mid-flight: legs scissored under body, both feet off ground
+ "pass": stick([
+    [(4,-94),(16,-84),(18,-68)], [(4,-94),(-10,-86),(-16,-72)],
+    [(3,-108),(4,-64)],
+    [(4,-64),(16,-44),(14,-16)],      # front leg coming under
+    [(4,-64),(-4,-44),(-18,-24)],     # back leg still folded
+  ], head=(6,-120)),
+ # mirror stride — left leg forward
+ "stride2": stick([
+    [(3,-90),(-20,-80),(-26,-64)], [(3,-90),(12,-78),(24,-66)],
+    [(2,-102),(5,-60)],
+    [(5,-60),(-24,-40),(-34,-8)],
+    [(5,-60),(8,-38),(26,-22)],
+  ], head=(5,-114)),
  "crouch": stick([
     [(5,-70),(22,-60),(30,-48)], [(5,-70),(-14,-60),(-22,-52)],
     [(4,-82),(6,-50)], [(6,-50),(26,-34),(30,-10)], [(6,-50),(-14,-32),(-26,-8)],
@@ -135,8 +149,15 @@ runner = f'''<g>
     {window_anim(RUN_T0, LEAP_T1)}
     {pos_anim()}
     <g>{window_anim(0.0, CRO_T1)}
-      <g>{''.join(f'<animate attributeName="opacity" values="1;0" keyTimes="0;0.5" calcMode="linear" dur="0.3s" repeatCount="indefinite"/>' )}{POSES["run_a"]}</g>
-      <g opacity="0">{''.join(f'<animate attributeName="opacity" values="0;1" keyTimes="0;0.5" dur="0.3s" repeatCount="indefinite"/>')}{POSES["run_b"]}</g>
+      <g opacity="0"><animate attributeName="opacity" values="1;0;0;0"
+        keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
+        repeatCount="indefinite"/>{POSES["stride"]}</g>
+      <g opacity="0"><animate attributeName="opacity" values="0;1;0;1"
+        keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
+        repeatCount="indefinite"/>{POSES["pass"]}</g>
+      <g opacity="0"><animate attributeName="opacity" values="0;0;1;0"
+        keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
+        repeatCount="indefinite"/>{POSES["stride2"]}</g>
     </g>
     <g opacity="0">{window_anim(RUN_T1, CRO_T1)}{POSES["crouch"]}</g>
     <g opacity="0">{window_anim(CRO_T1, LEAP_T1)}{POSES["leap"]}</g>
