@@ -30,16 +30,19 @@
     <g><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.0000;0.0001;0.4200;0.4201;1" dur="4.0s" repeatCount="indefinite"/>
       <g opacity="0"><animate attributeName="opacity" values="1;0;0;0"
         keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
-        repeatCount="indefinite"/><circle cx="5" cy="-114" r="13"/><path d="M3,-90 L20,-80 L26,-64 M3,-90 L-12,-78 L-24,-66 M2,-102 L5,-60 M5,-60 L24,-40 L34,-8 M5,-60 L-8,-38 L-26,-22" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
+        repeatCount="indefinite"/><circle cx="12" cy="-118" r="11"/><path d="M8,-90 L24,-84 L34,-70 M8,-90 L-10,-86 L-30,-74 M8,-102 L4,-58 M4,-58 L32,-30 L52,-2 M4,-58 L-18,-34 L-44,-20" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
       <g opacity="0"><animate attributeName="opacity" values="0;1;0;1"
         keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
-        repeatCount="indefinite"/><circle cx="6" cy="-120" r="13"/><path d="M4,-94 L16,-84 L18,-68 M4,-94 L-10,-86 L-16,-72 M3,-108 L4,-64 M4,-64 L16,-44 L14,-16 M4,-64 L-4,-44 L-18,-24" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
+        repeatCount="indefinite"/><circle cx="11" cy="-114" r="11"/><path d="M8,-88 L20,-78 L26,-64 M8,-88 L-12,-80 L-24,-70 M8,-98 L5,-56 M5,-56 L14,-32 L10,-2 M5,-56 L22,-44 L24,-16" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
       <g opacity="0"><animate attributeName="opacity" values="0;0;1;0"
         keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
-        repeatCount="indefinite"/><circle cx="5" cy="-114" r="13"/><path d="M3,-90 L-20,-80 L-26,-64 M3,-90 L12,-78 L24,-66 M2,-102 L5,-60 M5,-60 L-24,-40 L-34,-8 M5,-60 L8,-38 L26,-22" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
+        repeatCount="indefinite"/><circle cx="12" cy="-118" r="11"/><path d="M8,-90 L-24,-84 L-34,-70 M8,-90 L10,-86 L30,-74 M8,-102 L4,-58 M4,-58 L-32,-30 L-52,-2 M4,-58 L18,-34 L44,-20" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g opacity="0"><animate attributeName="opacity" values="0;0;0;1"
+        keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
+        repeatCount="indefinite"/><circle cx="13" cy="-126" r="11"/><path d="M9,-98 L26,-88 L36,-72 M9,-98 L-10,-90 L-26,-82 M9,-110 L5,-62 M5,-62 L26,-44 L38,-18 M5,-62 L-20,-46 L-40,-32" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
     </g>
-    <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.3875;0.3876;0.4200;0.4201;1" dur="4.0s" repeatCount="indefinite"/><circle cx="4" cy="-95" r="13"/><path d="M5,-70 L22,-60 L30,-48 M5,-70 L-14,-60 L-22,-52 M4,-82 L6,-50 M6,-50 L26,-34 L30,-10 M6,-50 L-14,-32 L-26,-8" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
-    <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.4200;0.4201;0.5250;0.5251;1" dur="4.0s" repeatCount="indefinite"/><circle cx="6" cy="-110" r="13"/><path d="M7,-90 L26,-110 L38,-128 M7,-90 L20,-108 L30,-126 M6,-98 L10,-62 M10,-62 L-8,-40 L-4,-16 M10,-62 L-16,-44 L-30,-24" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.3875;0.3876;0.4200;0.4201;1" dur="4.0s" repeatCount="indefinite"/><circle cx="4" cy="-95" r="11"/><path d="M5,-70 L22,-60 L30,-48 M5,-70 L-14,-60 L-22,-52 M4,-82 L6,-50 M6,-50 L26,-34 L30,-10 M6,-50 L-14,-32 L-26,-8" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.4200;0.4201;0.5250;0.5251;1" dur="4.0s" repeatCount="indefinite"/><circle cx="6" cy="-110" r="11"/><path d="M7,-90 L26,-110 L38,-128 M7,-90 L20,-108 L30,-126 M6,-98 L10,-62 M10,-62 L-8,-40 L-4,-16 M10,-62 L-16,-44 L-30,-24" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
   </g></g>
   <g fill="#fff"><g opacity="0">
     <animate attributeName="opacity" values="0;0;1;1"

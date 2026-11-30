@@ -48,8 +48,8 @@ def runner_state(t):
     if t < RUN_T1:
         u = seg(t, RUN_T0, RUN_T1)
         x = X0 + (XJ - X0) * u
-        # 4-phase cycle: stride, passing, stride, passing
-        pose = ["stride", "pass", "stride2", "pass"][int(t / 0.13) % 4]
+        # contact, down, contact-mirror, airborne-peak
+        pose = ["stride", "pass", "stride2", "peak"][int(t / 0.13) % 4]
         return pose, x, GROUND
     if t < CRO_T1:
         return "crouch", XJ, GROUND
@@ -70,34 +70,46 @@ def hang_angle(t):
     return -7.0 * math.exp(-u / 0.55) * math.cos(u * 9.0)
 
 # ---------------- poses (local: feet y=0, facing right) ----------------
-def stick(parts, head=(0, -118), hr=13):
+def stick(parts, head=(0, -118), hr=11, w=7):
     d = " ".join("M" + " L".join(f"{x},{y}" for x, y in p) for p in parts)
     return (f'<circle cx="{head[0]}" cy="{head[1]}" r="{hr}"/>'
-            f'<path d="{d}" fill="none" stroke="#fff" stroke-width="12"'
+            f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{w}"'
             f' stroke-linecap="round" stroke-linejoin="round"/>')
 
 POSES = {
- # right leg driving forward, left trailing back & lifted; torso leans
+ # CONTACT: wide scissor — front leg extended landing toe-down, trail
+ # leg extended back on push-off; strong lean, bent-elbow arm pump
  "stride": stick([
-    [(3,-90),(20,-80),(26,-64)], [(3,-90),(-12,-78),(-24,-66)],
-    [(2,-102),(5,-60)],
-    [(5,-60),(24,-40),(34,-8)],       # front leg reaches
-    [(5,-60),(-8,-38),(-26,-22)],     # back leg bent, foot off ground
-  ], head=(5,-114)),
- # mid-flight: legs scissored under body, both feet off ground
+    [(8,-90),(24,-84),(34,-70)],      # front arm, elbow bent at chest
+    [(8,-90),(-10,-86),(-30,-74)],    # back arm swinging behind
+    [(8,-102),(4,-58)],
+    [(4,-58),(32,-30),(52,-2)],       # front leg reaching, toe lands
+    [(4,-58),(-18,-34),(-44,-20)],    # trail leg extended back
+  ], head=(12,-118)),
+ # DOWN: support leg loaded, trail knee drives forward and up
  "pass": stick([
-    [(4,-94),(16,-84),(18,-68)], [(4,-94),(-10,-86),(-16,-72)],
-    [(3,-108),(4,-64)],
-    [(4,-64),(16,-44),(14,-16)],      # front leg coming under
-    [(4,-64),(-4,-44),(-18,-24)],     # back leg still folded
-  ], head=(6,-120)),
- # mirror stride — left leg forward
+    [(8,-88),(20,-78),(26,-64)],
+    [(8,-88),(-12,-80),(-24,-70)],
+    [(8,-98),(5,-56)],
+    [(5,-56),(14,-32),(10,-2)],       # support leg bent, planted
+    [(5,-56),(22,-44),(24,-16)],      # trail knee high, driving up
+  ], head=(11,-114)),
+ # CONTACT mirrored — left leg lands
  "stride2": stick([
-    [(3,-90),(-20,-80),(-26,-64)], [(3,-90),(12,-78),(24,-66)],
-    [(2,-102),(5,-60)],
-    [(5,-60),(-24,-40),(-34,-8)],
-    [(5,-60),(8,-38),(26,-22)],
-  ], head=(5,-114)),
+    [(8,-90),(-24,-84),(-34,-70)],
+    [(8,-90),(10,-86),(30,-74)],
+    [(8,-102),(4,-58)],
+    [(4,-58),(-32,-30),(-52,-2)],
+    [(4,-58),(18,-34),(44,-20)],
+  ], head=(12,-118)),
+ # PEAK: highest — fully airborne, legs still split mid-scissor
+ "peak": stick([
+    [(9,-98),(26,-88),(36,-72)],
+    [(9,-98),(-10,-90),(-26,-82)],
+    [(9,-110),(5,-62)],
+    [(5,-62),(26,-44),(38,-18)],      # front leg up, still ahead
+    [(5,-62),(-20,-46),(-40,-32)],    # back leg still trailing
+  ], head=(13,-126)),
  "crouch": stick([
     [(5,-70),(22,-60),(30,-48)], [(5,-70),(-14,-60),(-22,-52)],
     [(4,-82),(6,-50)], [(6,-50),(26,-34),(30,-10)], [(6,-50),(-14,-32),(-26,-8)],
@@ -158,6 +170,9 @@ runner = f'''<g>
       <g opacity="0"><animate attributeName="opacity" values="0;0;1;0"
         keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
         repeatCount="indefinite"/>{POSES["stride2"]}</g>
+      <g opacity="0"><animate attributeName="opacity" values="0;0;0;1"
+        keyTimes="0;0.25;0.5;0.75" calcMode="discrete" dur="0.52s"
+        repeatCount="indefinite"/>{POSES["peak"]}</g>
     </g>
     <g opacity="0">{window_anim(RUN_T1, CRO_T1)}{POSES["crouch"]}</g>
     <g opacity="0">{window_anim(CRO_T1, LEAP_T1)}{POSES["leap"]}</g>
