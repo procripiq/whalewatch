@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Whalewatch
+Comment=Double-click to start Whalewatch (Hyperliquid wallet monitor)
+Exec=sh -c "cd \"\$(dirname \"%k\")/.whalewatch-app\" || exit 1; ./install-app.sh; exec ./whalewatch"
+Icon=whalewatch
+Terminal=true
+Categories=Network;Utility;Finance;

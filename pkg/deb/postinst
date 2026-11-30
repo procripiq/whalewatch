@@ -1,0 +1,17 @@
+#!/bin/sh
+# Clean leftovers from the earlier zip/manual install so the menu
+# icon launches THIS package — a stale user-level entry
+# (~/.local/share/applications) shadows the system one and points at
+# ~/Applications/whalewatch (old binary, opens a terminal). Also stop
+# a still-running old copy: it holds :8899 and the single-instance
+# guard would make the new app just open a tab on the ghost.
+set -e
+for d in /home/*/.local/share/applications /root/.local/share/applications; do
+    [ -f "$d/whalewatch.desktop" ] && rm -f "$d/whalewatch.desktop" || true
+done
+for d in /home/*/Applications/whalewatch /root/Applications/whalewatch; do
+    [ -d "$d" ] && rm -rf "$d" || true
+done
+pkill -f "Applications/whalewatch" 2>/dev/null || true
+update-desktop-database /usr/share/applications 2>/dev/null || true
+exit 0

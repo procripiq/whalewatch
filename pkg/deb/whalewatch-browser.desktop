@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Whalewatch (browser)
+Comment=Whalewatch — open in your web browser instead of a window
+Exec=/opt/whalewatch/whalewatch
+Icon=whalewatch
+Terminal=false
+Categories=Network;Utility;Finance;

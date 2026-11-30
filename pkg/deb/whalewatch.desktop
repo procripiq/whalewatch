@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Whalewatch
+Comment=Hyperliquid wallet monitor
+Exec=/opt/whalewatch/whalewatch --window
+Icon=whalewatch
+Terminal=false
+Categories=Network;Utility;Finance;

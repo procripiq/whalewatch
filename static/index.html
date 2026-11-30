@@ -1,0 +1,476 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>whales</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+/* whales page bits on top of the shell (all ≥12px) */
+.wl-wrap{display:grid;grid-template-columns:1fr 320px;gap:10px;
+  padding:10px 10px 20px;align-items:start}
+@media(max-width:1100px){.wl-wrap{grid-template-columns:1fr}}
+#pipe{display:flex;flex-direction:column;gap:14px}
+.chip{display:inline-block;padding:2px 9px;margin:2px 4px 2px 0;font-size:12px;
+  border:1px solid var(--border);border-radius:10px;background:var(--panel2);
+  color:var(--txt)}
+.chip b{font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pays{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.pays .plabel{color:var(--dim);font-size:12px;text-transform:uppercase;
+  letter-spacing:.08em;margin-right:4px}
+.pays .pay{background:color-mix(in srgb,var(--amber) 12%,transparent);
+  border:1px solid var(--amber);border-radius:4px;padding:3px 9px;font-size:12px}
+.pays .pay b{color:var(--amber)}
+.pays .chip{border-color:var(--amber);color:var(--amber)}
+.pays .chip b{color:var(--txt)}
+.evl{margin-top:10px;max-height:220px;overflow-y:auto}
+.evl h3{color:var(--dim);font-size:12px;text-transform:uppercase;
+  letter-spacing:.08em;margin:0 0 6px;font-weight:600}
+.evl .e{display:flex;gap:10px;font-size:12px;padding:2px 0;
+  border-bottom:1px solid var(--border)}
+.evl .e .t{color:var(--dim);flex:0 0 92px;font-family:var(--mono)}
+.evl .e .k{flex:0 0 52px;font-weight:700;text-transform:uppercase}
+.evl .e .k.yield{color:var(--blue)} .evl .e .k.buy{color:var(--green)}
+.evl .e .k.fill{color:var(--green)} .evl .e .k.move{color:var(--amber)}
+.evl .e .k.err{color:var(--red)} .evl .e .k.ledger{color:var(--dim)}
+.evl .e .who{color:var(--dim)}
+.evl .e.big{border-left:2px solid var(--amber);padding-left:8px;margin-left:-10px}
+.evl .e.big .k{color:var(--amber)}
+.wl-actions button{background:none;border:none;color:var(--dim);cursor:pointer;
+  font-size:13px;padding:0 3px}
+.wl-actions button:hover{color:var(--txt)}
+#q{min-width:210px}
+.wl-label{max-width:130px}
+.wl-label .ellip{display:block;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;font-weight:600}
+.wl-label .addr-line{display:block;white-space:nowrap;font-size:12px;
+  margin-top:1px}
+</style></head><body>
+<div class="page-head">
+  <h1>Whales</h1>
+  <div class="stats" id="hdr"></div>
+  <div class="grow"></div>
+  <input type="search" id="q" placeholder="search label / address / group"
+    oninput="state.search=this.value;render()">
+  <div class="chips" id="fchips"></div>
+  <button class="btn primary" onclick="openModal('add')">+ Add wallet</button>
+  <button class="btn" title="quit whalewatch" onclick="quitApp()">⏻ quit</button>
+</div>
+<div class="wl-wrap">
+  <div class="panel wt-wrap" style="padding:0">
+    <table class="wt" id="wtab"></table>
+  </div>
+  <div id="pipe"><div class="panel"><span class="dim">polling…</span></div></div>
+</div>
+
+<div id="offline"><div class="box">
+  <h3>whalewatch isn't responding</h3>
+  <p class="dim" style="font-size:13px;margin:0 0 6px">
+    The app may have been closed (its terminal window keeps it
+    running). Relaunch Whalewatch — this page reconnects by itself.
+  </p>
+  <p class="dim" style="font-size:12px;margin:0">
+    If a new tab already opened, you can just close this one.</p>
+</div></div>
+
+<div id="gate"><div class="box">
+  <h3>license key</h3>
+  <p class="dim" style="font-size:13px;margin:0 0 10px">
+    Enter the license key from your Gumroad receipt.</p>
+  <input id="gkey" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false">
+  <div id="gerr"></div>
+  <div class="btns">
+    <button class="btn primary" onclick="submitKey()">unlock</button>
+  </div>
+</div></div>
+
+<div id="modal"><div class="box">
+  <h3 id="mtitle">add wallet</h3>
+  <input id="maddr" placeholder="0x… (42 chars)" spellcheck="false">
+  <input id="mlabel" placeholder="label" maxlength="40">
+  <input id="mgroup" placeholder="group (coinbase / burn / whales / …)" maxlength="24" list="grps">
+  <datalist id="grps"></datalist>
+  <div class="trow" id="mtrack">
+    <label><input type="checkbox" value="perp">perp</label>
+    <label><input type="checkbox" value="spot">spot</label>
+    <label><input type="checkbox" value="staking">staking</label>
+    <label><input type="checkbox" value="evm">hyperevm</label>
+    <label><input type="checkbox" value="arbitrum">arbitrum</label>
+  </div>
+  <div id="merr"></div>
+  <div class="btns">
+    <button class="btn" onclick="closeModal()">cancel</button>
+    <button class="btn primary" onclick="saveWallet()">save</button>
+  </div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt$=(v,d)=>{if(v==null)return "—";const a=Math.abs(v);
+  return a>=1e9?"$"+(v/1e9).toFixed(1)+"B":a>=1e6?"$"+(v/1e6).toFixed(1)+"M":
+         a>=1e3?"$"+(v/1e3).toFixed(1)+"k":"$"+v.toFixed(d??0)};
+const fmtN=v=>v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?(v/1e3).toFixed(1)+"k":v.toFixed(2);
+const dv=v=>v==null?'<span class="dim">—</span>':`<span class="${v>=0?"up":"dn"}">${v>=0?"+":""}${fmt$(v,2)}</span>`;
+const short=a=>a.slice(0,6)+"…"+a.slice(-4);
+const HL_SCAN=a=>"https://hypurrscan.io/address/"+a;
+
+/* ---------- table state (survives the 15s re-render) ---------- */
+const state={data:null,search:"",group:"all",expanded:new Set()};
+let sort={k:"total",d:-1};
+try{const s=JSON.parse(localStorage.getItem("whales-sort")||"null");
+  if(s&&s.k)sort=s;}catch(_){}
+function saveSort(){try{localStorage.setItem("whales-sort",JSON.stringify(sort))}catch(_){}}
+const profiles=new Map(),profLoading=new Set();
+
+const COLS=[
+  {k:"label",t:"Label"},{k:"group",t:"Group"},{k:"total",t:"Total"},
+  {k:"d_poll",t:"Δ poll"},{k:"d_24h",t:"Δ 24h"},{k:"spark",t:"",ns:1},
+  {k:"equity",t:"Equity"},{k:"upnl",t:"uPnL"},{k:"npos",t:"Pos"},
+  {k:"dist",t:"Liq dist"},{k:"other",t:"Other"},{k:"act",t:"",ns:1},
+];
+
+function spark(hist){
+  if(!hist||hist.length<2)return "";
+  const vs=hist.map(p=>p[1]),mn=Math.min(...vs),mx=Math.max(...vs),rg=mx-mn||1;
+  const W=60,H=20,pts=vs.map((v,i)=>`${(i/(vs.length-1)*W).toFixed(1)},${(H-2-(v-mn)/rg*(H-4)).toFixed(1)}`).join(" ");
+  const last=vs[vs.length-1]>=vs[0]?"var(--green)":"var(--red)";
+  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <polyline points="${pts}" fill="none" stroke="${last}" stroke-width="1.4"/></svg>`;
+}
+
+function worstDist(r){
+  let m=null;
+  for(const q of (r.perp?.positions)||[]){
+    if(q.liq_dist_pct!=null&&(m==null||q.liq_dist_pct<m))m=q.liq_dist_pct;
+  }
+  return m;
+}
+function distCls(d){return d==null?"dim":d<5?"dn":d<10?"warn":"dim"}
+
+function acc(r,k){
+  const p=r.perp;
+  switch(k){
+    case"label":return (r.label||"").toLowerCase();
+    case"group":return r.group||"";
+    case"total":return r.total_usd;
+    case"d_poll":return r.d_poll;
+    case"d_24h":return r.d_24h;
+    case"equity":return p?p.equity:null;
+    case"upnl":return p?p.upnl:null;
+    case"npos":return p?p.positions.length:0;
+    case"dist":return worstDist(r);
+    default:return null;
+  }
+}
+function cmp(a,b){
+  const ka=acc(a,sort.k),kb=acc(b,sort.k);
+  const na=ka==null,nb=kb==null;
+  if(na&&nb)return 0;if(na)return 1;if(nb)return -1;
+  const c=typeof ka==="string"?ka.localeCompare(kb):ka-kb;
+  return sort.d*c;
+}
+function setSort(k){
+  const col=COLS.find(c=>c.k===k);if(!col||col.ns)return;
+  const str=(k==="label"||k==="group");
+  if(sort.k===k)sort.d*=-1;else sort={k,d:str?1:-1};
+  saveSort();render();
+}
+function sortMark(k){
+  return sort.k===k?(sort.d<0?" ▼":" ▲"):"";
+}
+
+/* ---------- row + detail rendering ---------- */
+function otherHtml(r){
+  const parts=[];
+  if(r.evm&&!r.evm.error&&(r.evm.usdc||r.evm.hype)){
+    let s="EVM";
+    if(r.evm.usdc)s+=` ${fmt$(r.evm.usdc)}`;
+    if(r.evm.hype)s+=` ${fmtN(r.evm.hype)}H`;
+    parts.push(s);
+  }
+  if(r.arbitrum&&!r.arbitrum.error&&r.arbitrum.usdc)
+    parts.push(`ARB ${fmt$(r.arbitrum.usdc)}`);
+  if(r.staking&&(r.staking.delegated||r.staking.undelegated||r.staking.pending_wd)){
+    let s=`stk ${fmtN((r.staking.delegated||0)+(r.staking.undelegated||0))}H`;
+    if(r.staking.pending_wd)s+=` ·wd ${fmtN(r.staking.pending_wd)}`;
+    parts.push(s);
+  }
+  return parts.join("<br>")||"—";
+}
+
+function chainChips(r){
+  let h="";
+  if(r.evm&&!r.evm.error&&(r.evm.usdc||r.evm.hype))
+    h+=`<div class="chips">
+      <span class="chip">EVM <b>${fmt$(r.evm.usdc||0)}</b> USDC</span>
+      ${r.evm.hype?`<span class="chip">EVM <b>${fmtN(r.evm.hype)}</b> HYPE</span>`:""}</div>`;
+  if(r.arbitrum&&!r.arbitrum.error)
+    h+=`<div class="chips"><span class="chip">ARB <b>${fmt$(r.arbitrum.usdc)}</b> USDC</span></div>`;
+  if(r.staking&&(r.staking.delegated||r.staking.undelegated||r.staking.pending_wd))
+    h+=`<div class="chips">
+      <span class="chip">staked <b>${fmtN(r.staking.delegated)}</b> HYPE</b></span>
+      ${r.staking.pending_wd?`<span class="chip">pending wd <b>${fmtN(r.staking.pending_wd)}</b></span>`:""}</div>`;
+  if(r.perp){
+    const p=r.perp;
+    h+=`<div class="chips"><span class="chip">perp equity <b>${fmt$(p.equity,2)}</b></span>
+      <span class="chip">uPnL ${dv(p.upnl)}</span></div>`;
+  }
+  if(r.error)h+=`<div class="err">${esc(r.error)}</div>`;
+  if(r.evm&&r.evm.error)h+=`<div class="err">evm: ${esc(r.evm.error)}</div>`;
+  if(r.arbitrum&&r.arbitrum.error)h+=`<div class="err">arbitrum: ${esc(r.arbitrum.error)}</div>`;
+  return h||`<div class="dim">no balances reported</div>`;
+}
+
+function profileInner(d){
+  const s=d.summary;
+  if(!s)return `<span class="dim">${esc(d.error||"no indexed trades")}</span>`;
+  const dirs=(s.direction_breakdown||[]).map(x=>
+    `<span class="chip">${esc(x.direction)} <b class="${x.total_pnl>=0?"up":"dn"}">${x.total_pnl>=0?"+":""}${fmt$(x.total_pnl)}</b> (${x.count})</span>`).join("");
+  return `<div class="chips" style="margin-top:6px">
+      <span class="chip">HYPE trades <b>${s.total_trades??"—"}</b></span>
+      <span class="chip">total PnL <b class="${(s.total_pnl||0)>=0?"up":"dn"}">${s.total_pnl>=0?"+":""}${fmt$(s.total_pnl)}</b></span>
+      <span class="chip">avg hold <b>${s.avg_duration_s?(s.avg_duration_s/3600).toFixed(1)+"h":"—"}</b></span>
+      <span class="chip">volume <b>${fmt$(s.total_volume)}</b></span></div>
+    <div class="chips">${dirs}</div>`;
+}
+function ensureProfile(addr){
+  if(profiles.has(addr)||profLoading.has(addr))return;
+  profLoading.add(addr);
+  fetch("/api/whale_profile?addr="+addr).then(r=>r.json()).then(d=>{
+    profiles.set(addr,profileInner(d));
+  }).catch(()=>profiles.set(addr,'<span class="dim">fetch failed</span>'))
+   .finally(()=>{profLoading.delete(addr);render();});
+}
+
+function detailHtml(r){
+  ensureProfile(r.address);
+  const ph=profiles.get(r.address)
+    ??'<span class="dim">loading all-time profile…</span>';
+  let h=`<tr class="detail"><td colspan="${COLS.length}"><div class="cols"><div>`;
+  if(r.perp&&r.perp.positions&&r.perp.positions.length){
+    h+=`<table class="mini"><tr><th>coin</th><th>side</th><th>sz</th>
+      <th>entry</th><th>uPnL</th><th>lev</th><th>liq</th><th>dist</th></tr>`;
+    for(const q of r.perp.positions)
+      h+=`<tr><td>${esc(q.coin)}</td>
+        <td class="${q.side=="LONG"?"up":"dn"}">${q.side}</td>
+        <td>${fmtN(q.sz)}</td><td>${q.entry.toLocaleString()}</td>
+        <td class="${q.upnl>=0?"up":"dn"}">${q.upnl>=0?"+":""}${q.upnl.toFixed(2)}</td>
+        <td>${q.lev??"—"}x</td><td>${q.liq?q.liq.toLocaleString():"—"}</td>
+        <td class="${q.liq_dist_pct==null?"dim":q.liq_dist_pct<5?"dn":q.liq_dist_pct<10?"warn":"dim"}">${q.liq_dist_pct==null?"—":q.liq_dist_pct.toFixed(1)+"%"}</td></tr>`;
+    h+=`</table>`;
+  }else h+=`<div class="dim">no open positions</div>`;
+  if(r.spot&&r.spot.length){
+    h+=`<table class="mini" style="margin-top:8px"><tr><th>spot</th><th>total</th><th>usd</th></tr>`;
+    for(const b of r.spot)
+      h+=`<tr><td>${esc(b.coin)}</td><td>${fmtN(b.total)}</td>
+        <td>${b.usd!=null?fmt$(b.usd,0):"—"}</td></tr>`;
+    h+=`</table>`;
+  }
+  h+=`</div><div>${chainChips(r)}
+    <h3 style="margin-top:10px">all-time HYPE profile</h3><div>${ph}</div></div>
+    </div></td></tr>`;
+  return h;
+}
+
+function rowHtml(r){
+  const danger=(r.perp?.positions||[]).some(q=>q.liq_dist_pct!=null&&q.liq_dist_pct<5);
+  const open=state.expanded.has(r.address);
+  const dist=worstDist(r);
+  const a=r.address;
+  return `<tr class="row${danger?" danger":""}${open?" open":""}" data-a="${a}"
+      onclick="toggleRow('${a}')">
+    <td class="wl-label" title="${esc(r.label)} · ${a}"><b class="ellip">${esc(r.label)}</b>
+      <a class="ext addr-line" href="${HL_SCAN(a)}" target="_blank" rel="noopener">${short(a)} ↗</a></td>
+    <td>${esc(r.group)}</td>
+    <td class="mono"><b>${fmt$(r.total_usd,2)}</b></td>
+    <td class="mono">${dv(r.d_poll)}</td>
+    <td class="mono">${dv(r.d_24h)}</td>
+    <td>${spark(r.hist)}</td>
+    <td class="mono">${r.perp?fmt$(r.perp.equity,2):"—"}</td>
+    <td class="mono">${r.perp?dv(r.perp.upnl):'<span class="dim">—</span>'}</td>
+    <td class="mono">${r.perp?r.perp.positions.length:0}</td>
+    <td class="mono ${distCls(dist)}">${dist==null?"—":dist.toFixed(1)+"%"}</td>
+    <td class="mono" style="font-size:12px;text-align:left">${otherHtml(r)}</td>
+    <td><div class="wl-actions">
+      <button title="expand / all-time profile" onclick="event.stopPropagation();toggleRow('${a}')">≡</button>
+      <button title="edit" onclick="event.stopPropagation();openModal('update','${a}')">✎</button>
+      <button title="delete" onclick="event.stopPropagation();delWallet('${a}',decodeURIComponent('${encodeURIComponent(r.label)}'))">✕</button>
+    </div></td></tr>${open?detailHtml(r):""}`;
+}
+
+function toggleRow(addr){
+  if(state.expanded.has(addr))state.expanded.delete(addr);
+  else state.expanded.add(addr);
+  render();
+}
+
+/* ---------- pipeline panel (same logic as the old card page) ---------- */
+function pipeHtml(d){
+  const AF="0xfefefefefefefefefefefefefefefefefefefefe",
+        TR="0xc20699185c15d0a2fd65779bb5d69f5b0b113c00";
+  const af=d.wallets.find(r=>r.address==AF),tr=d.wallets.find(r=>r.address==TR);
+  let h=`<div class="panel"><h2>AQA pipeline</h2>`;
+  if(tr&&af){
+    const afU=(af.spot||[]).find(b=>b.coin=="USDC"),afH=(af.spot||[]).find(b=>b.coin=="HYPE");
+    h+=`<div class="pipe-flow">
+      <div class="st"><b>${fmt$(tr.evm?tr.evm.usdc:0)}</b>
+        <span class="dim">coinbase treasury usdc</span>${spark(tr.hist)}</div>
+      <div class="arr">↓<div class="sub">yield ~90%</div></div>
+      <div class="st"><b>${afU?fmt$(afU.total,0):"—"}</b>
+        <span class="dim">af usdc (in)</span></div>
+      <div class="arr">↓<div class="sub">buys</div></div>
+      <div class="st"><b>${afH?fmtN(afH.total):"—"}</b>
+        <span class="dim">hype held to burn ${afH?"("+fmt$(afH.usd)+")":""}</span>${spark(af.hist)}</div>
+    </div>`;
+  }else h+=`<div class="dim">pipeline wallets not tracked</div>`;
+  const p=d.pipeline;
+  if(p&&(p.last_payout||p.payouts.length)){
+    const KNOWN={"0x5000000000000000000000000000000000000000":"system/AQA",
+      "0x74c362cd3a141769f38c48d66ee51b1938ea4bd0":"0x74c3…4bd0"};
+    const whoTxt=e=>e&&e.who?` · from ${KNOWN[e.who]||short(e.who)}`:"";
+    const pdate=e=>new Date(e.t).toISOString().slice(5,16).replace("T"," ");
+    h+=`<div class="pays"><span class="plabel">payouts</span>`;
+    for(const e of p.payouts.slice().reverse())
+      h+=`<span class="pay"><b>${fmt$(e.usd)}</b> ${pdate(e)}${whoTxt(e)}</span>`;
+    h+=`<span class="chip">yield 24h <b>${fmt$(p.yield_24h)}</b></span>
+      <span class="chip">yield 7d <b>${fmt$(p.yield_7d)}</b></span>
+      <span class="chip">bought 24h <b>${fmt$(p.bought_24h)}</b></span>
+      <span class="chip">bought 7d <b>${fmt$(p.bought_7d)}</b></span></div>`;
+  }
+  h+=`</div>`;
+  if(d.events&&d.events.length){
+    const KNOWN={"0x5000000000000000000000000000000000000000":"system/AQA"};
+    h+=`<div class="panel"><h2>pipeline events</h2><div class="evl">`;
+    for(const e of [...d.events].reverse().slice(0,14)){
+      const t=new Date(e.t);
+      const big=(e.usd||0)>=1e6;
+      const who=e.who?` <span class="who">${KNOWN[e.who]||short(e.who)}</span>`:"";
+      h+=`<div class="e${big?" big":""}"><span class="t">${t.toISOString().slice(5,16).replace("T"," ")}</span>
+        <span class="k ${e.kind}">${e.kind}</span><span>${esc(e.text)}${who}</span></div>`;
+    }
+    h+=`</div></div>`;
+  }
+  return h;
+}
+
+/* ---------- render ---------- */
+function renderChips(){
+  const d=state.data;if(!d)return;
+  const counts={};
+  for(const r of d.wallets)counts[r.group]=(counts[r.group]||0)+1;
+  const gs=Object.keys(counts).sort();
+  $("fchips").innerHTML=
+    `<button class="chipf${state.group==="all"?" on":""}" data-g="">All<b>${d.wallets.length}</b></button>`+
+    gs.map(g=>`<button class="chipf${state.group===g?" on":""}" data-g="${esc(g)}">${esc(g)}<b>${counts[g]}</b></button>`).join("");
+  $("grps").innerHTML=gs.map(g=>`<option value="${esc(g)}">`).join("");
+}
+$("fchips").addEventListener("click",e=>{
+  const b=e.target.closest(".chipf");if(!b)return;
+  state.group=b.dataset.g||"all";render();
+});
+
+function render(){
+  const d=state.data;if(!d)return;
+  const age=d.ts_ms?Math.max(0,(Date.now()-d.ts_ms)/1000):null;
+  const tot=d.wallets.reduce((s,r)=>s+(r.total_usd||0),0);
+  $("hdr").innerHTML=`
+    <div class="s"><b>${fmt$(tot)}</b><span class="dim">tracked total</span></div>
+    <div class="s"><b>${d.wallets.length}</b><span class="dim">wallets</span></div>
+    <div class="s"><b>${age!=null?age.toFixed(0)+"s":"—"}</b><span class="dim">poll age</span></div>
+    <div class="s"><b>${d.poll_secs}s</b><span class="dim">cadence</span></div>
+    ${d.error?`<div class="s err">${esc(d.error)}</div>`:""}`;
+  renderChips();
+  const q=state.search.trim().toLowerCase();
+  const rows=d.wallets.filter(r=>{
+    if(state.group!=="all"&&r.group!==state.group)return false;
+    if(q&&!(r.label+" "+r.address+" "+r.group).toLowerCase().includes(q))return false;
+    return true;
+  }).sort(cmp);
+  let h=`<thead><tr>${COLS.map(c=>c.ns
+    ?`<th>${c.t}</th>`
+    :`<th onclick="setSort('${c.k}')" title="sort">${c.t}${sortMark(c.k)}</th>`).join("")}</tr></thead><tbody>`;
+  if(!rows.length)h+=`<tr><td colspan="${COLS.length}" class="dim">no wallets match</td></tr>`;
+  for(const r of rows)h+=rowHtml(r);
+  h+=`</tbody>`;
+  $("wtab").innerHTML=h;
+  $("pipe").innerHTML=pipeHtml(d);
+  window._wl=d.wallets;
+}
+
+/* ---------- offline overlay — 2 missed polls = probably closed ---------- */
+let _missed=0;
+function offline(on){
+  _missed=on?_missed+1:0;
+  $("offline").classList.toggle("open",_missed>=2);
+}
+
+async function refresh(){
+  try{
+    const r=await fetch("/api/whales"),d=await r.json();
+    if(d&&d.license_required)return showGate();
+    offline(false);
+    state.data=d;render();
+  }catch(e){
+    offline(true);
+    $("hdr").innerHTML=`<div class="err">api: ${esc(e)}</div>`;
+  }
+}
+
+/* ---------- quit — stops the server; the offline overlay explains ---------- */
+async function quitApp(){
+  if(!confirm("Quit whalewatch? (you can close this tab after)"))return;
+  try{await fetch("/api/shutdown",{method:"POST"})}catch(_){}
+  setTimeout(()=>{_missed=2;$("offline").classList.add("open")},600);
+}
+
+/* ---------- license gate (no-op unless the build requires one) ---------- */
+function showGate(){$("gate").classList.add("open")}
+async function checkLicense(){
+  try{
+    const d=await(await fetch("/api/license")).json();
+    if(d.required&&!d.licensed)showGate();
+  }catch(_){/* no gate endpoint / offline — stay open */}
+}
+async function submitKey(){
+  $("gerr").textContent="";
+  const res=await(await fetch("/api/license",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({key:$("gkey").value})})).json();
+  if(res.error){$("gerr").textContent=res.error;return}
+  $("gate").classList.remove("open");refresh();
+}
+$("gkey").addEventListener("keydown",e=>{if(e.key==="Enter")submitKey()});
+
+/* ---------- add/edit modal (same contract as before) ---------- */
+let _mode="add";
+function openModal(mode,addr){
+  _mode=mode;$("merr").textContent="";
+  $("mtitle").textContent=mode=="add"?"add wallet":"edit wallet";
+  const w=(window._wl||[]).find(r=>r.address==addr);
+  $("maddr").value=w?w.address:"";$("maddr").disabled=mode!="add";
+  $("mlabel").value=w?w.label:"";$("mgroup").value=w?w.group:"";
+  for(const cb of $("mtrack").querySelectorAll("input"))
+    cb.checked=w?w.track.includes(cb.value):false;
+  $("modal").classList.add("open");
+}
+function closeModal(){$("modal").classList.remove("open")}
+async function saveWallet(){
+  const track=[...$("mtrack").querySelectorAll("input:checked")].map(c=>c.value);
+  const body={action:_mode,address:$("maddr").value.trim(),
+    label:$("mlabel").value.trim(),group:$("mgroup").value.trim()||"whales",track};
+  const res=await(await fetch("/api/whales",{method:"POST",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
+  if(res.error){$("merr").textContent=res.error;return}
+  closeModal();refresh();
+}
+async function delWallet(addr,label){
+  if(!confirm(`remove ${label} (${short(addr)})?`))return;
+  await fetch("/api/whales",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action:"delete",address:addr})});
+  state.expanded.delete(addr);profiles.delete(addr);
+  refresh();
+}
+checkLicense();refresh();setInterval(refresh,15000);
+</script>
+<script src="/static/shell.js" data-page="whales"></script>
+</body></html>

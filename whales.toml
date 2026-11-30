@@ -1,0 +1,31 @@
+poll_secs = 60
+
+[[wallet]]
+address = "0x5078c2fbea2b2ad61bc840bc023e35fce56bedb6"
+label = "James Wynn"
+group = "whales"
+track = ["perp", "spot"]
+
+[[wallet]]
+address = "0x4E5319dEb1072B01439EE674db5C321d11fd96F8"
+label = "Coinbase Staked HYPE"
+group = "institutions"
+track = ["staking", "evm"]
+
+[[wallet]]
+address = "0xfefefefefefefefefefefefefefefefefefefefe"
+label = "Assistance Fund"
+group = "protocol"
+track = ["spot", "perp"]
+
+[[wallet]]
+address = "0x2Df1c51E09aECF9cacB7bc98cB1742757f163dF7"
+label = "Bridge2 Deposit Escrow"
+group = "bridge"
+track = ["arbitrum"]
+
+[[wallet]]
+address = "0xc20699185c15D0a2fD65779BB5d69f5b0B113c00"
+label = "Coinbase USDC Treasury"
+group = "protocol"
+track = ["evm"]

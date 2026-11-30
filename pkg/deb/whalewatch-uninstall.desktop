@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall Whalewatch
+Comment=Remove Whalewatch from this computer
+Exec=pkexec dpkg -r whalewatch
+Icon=whalewatch
+Terminal=false
+Categories=Settings;

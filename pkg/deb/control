@@ -1,0 +1,15 @@
+Package: whalewatch
+Version: 1.0.4
+Section: net
+Priority: optional
+Architecture: amd64
+Depends: gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0 | gir1.2-webkit-6.0, gir1.2-gtk-3.0, gir1.2-glib-2.0, bubblewrap, pkexec | policykit-1
+Maintainer: procripiq <procripiq@users.noreply.github.com>
+Description: Standalone Hyperliquid wallet monitor
+ Watch any Hyperliquid wallet — perp positions (entry, uPnL,
+ leverage, liquidation distance), spot balances, staking, HyperEVM
+ and Arbitrum USDC — in one page, with liquidation-risk and
+ money-move event alerts.
+ .
+ Runs entirely on your machine: no account, no telemetry, no
+ cloud. Opens in your browser; add wallets from the app.
