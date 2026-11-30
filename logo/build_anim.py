@@ -75,7 +75,7 @@ def joints(th):
         # arm swings opposite its same-side leg → use the other leg's phase
         th_a = th + (math.pi if name == "R" else 0.0)
         a_u = math.radians(8 + 46 * math.cos(th_a))
-        a_f = a_u - math.radians(95 + 22 * math.sin(th_a))
+        a_f = a_u + math.radians(95 + 22 * math.sin(th_a))
         ex = sh[0] + LU * math.sin(a_u); ey = sh[1] + LU * math.cos(a_u)
         hx = ex + LF * math.sin(a_f);   hy = ey + LF * math.cos(a_f)
         out["elb" + name], out["hand" + name] = (ex, ey), (hx, hy)
