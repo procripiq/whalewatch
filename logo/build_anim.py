@@ -34,14 +34,15 @@ XJ = BAR_X - 90
 GRAB = (BAR_X - 6, 318.0)
 
 # ---------------- run geometry ----------------
-A_STEP = 58.0          # foot swing amplitude (half stride)
-LIFT   = 34.0          # swing lift height
-L1, L2 = 30.0, 32.0    # thigh, shin
-LU, LF = 22.0, 20.0    # upper arm, forearm
-HIP0, SH_DX, SH_DY = -56.0, 15.0, -46.0   # hip height + shoulder offset (lean)
+A_STEP = 40.0          # foot swing amplitude (half stride)
+LIFT   = 42.0          # swing lift height
+L1, L2 = 34.0, 40.0    # thigh, shin — support leg stays near-straight at stance
+LU, LF = 24.0, 21.0    # upper arm, forearm
+HIP0, SH_DX, SH_DY = -54.0, 19.0, -44.0   # hip height + shoulder offset (lean)
 RUN_V  = (XJ - X0) / (RUN_T1 - RUN_T0)
-# step period matched so planted feet roughly track the ground speed
-P_STEP = 4.0 * A_STEP / RUN_V
+# cadence favouring smoothness: ~5-6 frames per step at 30fps. Feet
+# slide slightly vs perfect ground sync — invisible at this size.
+P_STEP = 0.36
 W = 2 * math.pi / P_STEP     # angular speed of the leg cycle
 
 def ik(hip, foot):
@@ -63,7 +64,7 @@ def foot(th, A=A_STEP, H=LIFT):
 
 def joints(th):
     """whole skeleton at run phase th → dict of named points (local coords)"""
-    bob = 4.0 * math.sin(2 * th)                    # two dips per cycle
+    bob = 4.0 * math.cos(2 * th)                    # high at contact, low at passing
     hip = (2.0, HIP0 + bob)
     sh  = (hip[0] + SH_DX, hip[1] + SH_DY)
     head = (sh[0] + 5, sh[1] - 16)
@@ -76,7 +77,7 @@ def joints(th):
         # phase. Whip feel: forearm lags the upper arm; elbow opens on
         # the backswing, snaps shut as the fist comes up to the chin
         th_a = th + (math.pi if name == "R" else 0.0)
-        a_u = math.radians(6 + 48 * math.cos(th_a))
+        a_u = math.radians(6 + 55 * math.cos(th_a))
         lag = th_a - 0.55
         bend = math.radians(95 + 28 * math.cos(lag) + 8 * math.sin(lag))
         a_f = a_u + bend
@@ -93,7 +94,7 @@ def pose_d(J):
     ]
     return " ".join("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in p) for p in segs)
 
-def fists(J, r=4.5):
+def fists(J, r=3.5):
     return "".join(f'<circle cx="{J["hand"+n][0]:.1f}" cy="{J["hand"+n][1]:.1f}" r="{r}"/>'
                    for n in "LR")
 
@@ -158,11 +159,10 @@ def rot_anim(angles, cyc=CYC):
             f' repeatCount="indefinite"/>')
 
 def bob_anim(cyc=CYC):
-    vals = ";".join(f"{4.0*math.sin(2*W*i*cyc/NS):.1f} " .rstrip() for i in range(NS))
-    vals = ";".join(f"0 {4.0*math.sin(4*math.pi*i/NS):.1f}" for i in range(NS))
+    vals = ";".join(f"0 {4.0*math.cos(4*math.pi*i/NS):.1f}" for i in range(NS))
     keys = ";".join(f"{i/NS:.4f}" for i in range(NS))
     return (f'<animateTransform attributeName="transform" type="translate"'
-            f' values="{vals};0 {4.0*math.sin(0):.1f}" keyTimes="{keys};1.0" dur="{cyc:.4f}s"'
+            f' values="{vals};0 {4.0*math.cos(0):.1f}" keyTimes="{keys};1.0" dur="{cyc:.4f}s"'
             f' repeatCount="indefinite" additive="sum"/>')
 
 def limb(attach, j1n, j2n, ln, phase, is_arm):
