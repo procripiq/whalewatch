@@ -72,10 +72,14 @@ def joints(th):
         f = foot(th + off)
         knee, ft = ik(hip, (hip[0] + f[0], f[1]))   # foot y is ground-relative
         out["knee" + name], out["foot" + name] = knee, ft
-        # arm swings opposite its same-side leg → use the other leg's phase
+        # arm swings opposite its same-side leg → use the other leg's
+        # phase. Whip feel: forearm lags the upper arm; elbow opens on
+        # the backswing, snaps shut as the fist comes up to the chin
         th_a = th + (math.pi if name == "R" else 0.0)
-        a_u = math.radians(8 + 46 * math.cos(th_a))
-        a_f = a_u + math.radians(95 + 22 * math.sin(th_a))
+        a_u = math.radians(6 + 48 * math.cos(th_a))
+        lag = th_a - 0.55
+        bend = math.radians(95 + 28 * math.cos(lag) + 8 * math.sin(lag))
+        a_f = a_u + bend
         ex = sh[0] + LU * math.sin(a_u); ey = sh[1] + LU * math.cos(a_u)
         hx = ex + LF * math.sin(a_f);   hy = ey + LF * math.cos(a_f)
         out["elb" + name], out["hand" + name] = (ex, ey), (hx, hy)
@@ -89,10 +93,14 @@ def pose_d(J):
     ]
     return " ".join("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in p) for p in segs)
 
+def fists(J, r=4.5):
+    return "".join(f'<circle cx="{J["hand"+n][0]:.1f}" cy="{J["hand"+n][1]:.1f}" r="{r}"/>'
+                   for n in "LR")
+
 def figure_svg(th, w=8):
     J = joints(th)
     hx, hy = J["head"]
-    return (f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="11"/>'
+    return (f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="11"/>{fists(J)}'
             f'<path d="{pose_d(J)}" fill="none" stroke="#fff" stroke-width="{w}"'
             f' stroke-linecap="round" stroke-linejoin="round"/>')
 
