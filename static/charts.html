@@ -86,11 +86,20 @@ function fmtV(v){
 
 let ASSETS = [];
 async function loadAssets(){
+  $("ch-meta").textContent = "loading asset list…";
   try{
-    const d = await fetch("/api/assets").then(r=>r.json());
+    const r = await fetch("/api/assets");
+    const d = await r.json();
     ASSETS = (d.assets||[]);
     ASSETS.forEach(a=>META[a.coin]=a.kind);
-  }catch(e){}
+    $("ch-meta").textContent = ASSETS.length
+      ? ASSETS.length + " assets across " + new Set(ASSETS.map(a=>a.kind)).size + " dexes"
+      : "asset list empty — check internet, retrying…";
+    if(!ASSETS.length) setTimeout(loadAssets, 8000);
+  }catch(e){
+    $("ch-meta").textContent = "asset list failed: " + e + " — retrying…";
+    setTimeout(loadAssets, 8000);
+  }
 }
 
 /* ---- type-ahead search ---- */
@@ -228,7 +237,7 @@ async function load(){
   try{
     const d=await fetch(`/api/candles?coin=${encodeURIComponent(COIN)}&interval=${INTV}&hours=${HOURS}`)
       .then(r=>r.json());
-    if(d.error){$("ch-meta").textContent=d.error;CANDLES=[];draw();return}
+    if(d.error){$("ch-meta").textContent=d.error;$("ch-stats").innerHTML='<span style="color:#e5484d">no data — '+d.error+'</span>';CANDLES=[];draw();return}
     CANDLES=d.candles;
     const n=CANDLES.length;
     if(n){

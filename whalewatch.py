@@ -960,22 +960,32 @@ def api_assets():
             if n:
                 out.append({"coin": n, "kind": "crypto"})
         # HIP-3 deployer dexes: stocks, commodities, forex, indexes,
-        # pre-IPO — names arrive pre-prefixed ("xyz:TSLA")
+        # pre-IPO — names arrive pre-prefixed ("xyz:TSLA").
+        # parallel with per-dex fault tolerance: one dead dex (or a
+        # slow network) must never cost the whole list.
         try:
-            for d in hl_post({"type": "perpDexs"}):
-                dex = d.get("name") if isinstance(d, dict) else None
-                if not dex:
-                    continue
-                try:
-                    m = hl_post({"type": "meta", "dex": dex})
-                    for u in m.get("universe", []):
-                        n = u.get("name")
-                        if n:
-                            out.append({"coin": n, "kind": dex})
-                except Exception:
-                    pass
+            dexes = [d.get("name") for d in hl_post({"type": "perpDexs"})
+                     if isinstance(d, dict) and d.get("name")]
         except Exception:
-            pass
+            dexes = []
+        def scan(dex):
+            try:
+                m = hl_post({"type": "meta", "dex": dex}, timeout=8)
+                return [(u["name"], dex) for u in m.get("universe", [])
+                        if u.get("name")]
+            except Exception:
+                return []
+        if dexes:
+            results = {}
+            def scan_into(dex):
+                results[dex] = scan(dex)
+            ts = [threading.Thread(target=scan_into, args=(dex,), daemon=True)
+                  for dex in dexes]
+            for t in ts: t.start()
+            for t in ts: t.join(12)
+            for dex in dexes:
+                for n, k in results.get(dex, []):
+                    out.append({"coin": n, "kind": k})
         try:
             smeta, _ = hl_post({"type": "spotMetaAndAssetCtxs"})
             for u in smeta.get("universe", []):
@@ -985,7 +995,28 @@ def api_assets():
         except Exception:
             pass
         return {"assets": out}
-    return cached("assets", 600_000, go)
+    key = "assets"
+    ent = _cache.get(key)
+    if ent and now_ms() - ent[0] < 3_600_000:
+        return ent[1]
+    try:                                # warm start: disk cache first
+        if key not in _cache:
+            disk = json.loads((DATA / "assets_cache.json").read_text())
+            if disk.get("assets") and now_ms() - disk.get("ts", 0) < 86_400_000:
+                _cache[key] = (now_ms() - 3_000_000, {"assets": disk["assets"]})
+                return _cache[key][1]   # serve stale-while-revalidate
+    except Exception:
+        pass
+    v = go()
+    _cache[key] = (now_ms(), v)
+    if v.get("assets"):
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "assets_cache.json").write_text(
+                json.dumps({"ts": now_ms(), "assets": v["assets"]}))
+        except OSError:
+            pass
+    return v
 
 
 _CANDLE_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000,
@@ -994,8 +1025,12 @@ _CANDLE_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000,
 def api_candles(coin, interval, hours):
     """candleSnapshot proxy — bounds: <=5000 candles per call, cache
     short for fast intervals, long for daily."""
-    if coin not in {a["coin"] for a in api_assets()["assets"]}:
-        return {"error": "unknown coin"}, 400
+    try:
+        known = {a["coin"] for a in api_assets()["assets"]}
+        if known and coin not in known:
+            return {"error": "unknown coin"}, 400
+    except Exception:
+        pass                        # list offline — let upstream decide
     if interval not in _CANDLE_MS:
         return {"error": "bad interval"}, 400
     hours = max(1, min(int(hours), 24 * 365))
