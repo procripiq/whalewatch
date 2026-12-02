@@ -23,6 +23,7 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[("static", "static"), ("whales.toml", "."),
+           ("buyback_seed.json", "."),
            (certifi.where(), ".")],
     hiddenimports=["tomli"],
 )

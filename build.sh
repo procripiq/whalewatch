@@ -27,6 +27,7 @@ CACERT=$(/opt/py/python/bin/python3 -c "import certifi; print(certifi.where())")
 /opt/py/python/bin/pyinstaller --onefile --name whalewatch --clean -y \
     --exclude-module webview \
     --add-data "static:static" --add-data "whales.toml:." \
+    --add-data "buyback_seed.json:." \
     --add-data "$CACERT:." \
     whalewatch.py 2>&1 | tail -5
 chown -R "$HOST_UID:$HOST_GID" /src/dist /src/build 2>/dev/null || true
@@ -82,9 +83,9 @@ cp pkg/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/whalewatch.png"
 chmod 755 "$DEB/opt/whalewatch/whalewatch" \
     "$DEB/usr/share/applications/whalewatch.desktop"
 dpkg-deb --root-owner-group --build "$DEB" \
-    dist/whalewatch_1.0.4_amd64.deb > /dev/null
+    dist/whalewatch_1.0.5_amd64.deb > /dev/null
 
 echo "built: dist/whalewatch (zip, glibc>=2.17, browser-only)"
 echo "built: dist/whalewatch-window (deb, glibc>=2.35, window+browser)"
 echo "zip:   dist/whalewatch-linux-x86_64.zip"
-echo "deb:   dist/whalewatch_1.0.4_amd64.deb"
+echo "deb:   dist/whalewatch_1.0.5_amd64.deb"

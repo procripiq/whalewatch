@@ -278,7 +278,8 @@ def _bb_series():
     daily = {}
     for row in _bb_seed.get("daily", []):
         daily[row["d"]] = [row["hype"], row["usd"], 0]   # hype, usd, fills
-    seed_end = _bb_seed.get("meta", {}).get("exact_through", "")
+    seed_days = [d["d"] for d in _bb_seed.get("daily", [])]
+    seed_end = seed_days[-1] if seed_days else ""
     try:
         with open(BB_FILLS) as f:
             for line in f:
@@ -316,6 +317,7 @@ def api_buybacks():
                 "avg30_usd": round(avg30, 2),
                 "pct_supply": round(tot_hype / HYPE_MAX_SUPPLY * 100, 3),
                 "seed_end": seed_end,
+                "exact_through": _bb_seed.get("meta", {}).get("exact_through", ""),
                 "method": _bb_seed.get("meta", {}).get("method", ""),
             }, "ts_ms": now_ms()}
 
