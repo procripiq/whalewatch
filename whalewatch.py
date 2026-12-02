@@ -46,6 +46,43 @@ HD_ENV = Path.home() / ".config" / "hypedexer.env"
 def now_ms():
     return int(time.time() * 1000)
 
+# ---------- outbound API accounting ----------
+# pure REST, zero websockets — every outbound call funnels through one
+# of these counters so the user can see exactly what the app costs.
+_api_stats = {"total": 0, "errors": 0,
+              "by_target": {}, "by_type": {},
+              "since_ms": now_ms(), "recent": []}   # recent: ts of last 600 calls
+_api_lock = threading.Lock()
+
+def _api_count(target, kind, error=False):
+    with _api_lock:
+        _api_stats["total"] += 1
+        if error:
+            _api_stats["errors"] += 1
+        bt = _api_stats["by_target"]
+        bt[target] = bt.get(target, 0) + 1
+        bk = _api_stats["by_type"]
+        bk[kind] = bk.get(kind, 0) + 1
+        _api_stats["recent"].append(now_ms())
+        if len(_api_stats["recent"]) > 600:
+            del _api_stats["recent"][:-600]
+
+def api_apistats():
+    with _api_lock:
+        now = now_ms()
+        r5 = sum(1 for t in _api_stats["recent"] if t > now - 300_000)
+        r60 = sum(1 for t in _api_stats["recent"] if t > now - 3_600_000)
+        return {"total": _api_stats["total"], "errors": _api_stats["errors"],
+                "by_target": dict(_api_stats["by_target"]),
+                "by_type": dict(sorted(_api_stats["by_type"].items(),
+                                       key=lambda kv: -kv[1])[:12]),
+                "last_5min": r5, "last_hour": r60,
+                "per_min": round(r5 / 5, 2),
+                "since_ms": _api_stats["since_ms"],
+                "websockets": 0,
+                "poll_secs": int(load_whales().get("poll_secs", 60)),
+                "ts_ms": now}
+
 def hl_post(payload, timeout=10):
     r = urllib.request.Request(
         HL, data=json.dumps(payload).encode(),
@@ -53,8 +90,15 @@ def hl_post(payload, timeout=10):
     # `with` — a timeout mid-read leaves the socket ESTABLISHED and the
     # ssh-tunnel channel open; leaked channels pile up until the tunnel
     # hits EMFILE and zombies (listens but can't accept).
-    with urllib.request.urlopen(r, timeout=timeout) as resp:
-        return json.load(resp)
+    kind = payload.get("type", "info")
+    try:
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            out = json.load(resp)
+        _api_count("hyperliquid", kind)
+        return out
+    except Exception:
+        _api_count("hyperliquid", kind, error=True)
+        raise
 
 
 
@@ -100,8 +144,10 @@ def _hd_get(path_qs, timeout=15):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             with _hd_lock:
                 _hd_state["credit"] = r.headers.get("X-Credit-Balance")
+            _api_count("hypedexer", path_qs.split("?")[0])
             return json.loads(r.read()), None
     except Exception as e:
+        _api_count("hypedexer", path_qs.split("?")[0], error=True)
         return None, str(e)[:160]
 
 # ---------- whale watchlist (REST polling, no websockets) ----------
@@ -226,6 +272,7 @@ def _bb_backfill_hypurrscan(day0, day1, state):
                 headers={"User-Agent": "whalewatch/1.0"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 obj = json.loads(r.read())
+            _api_count("hypurrscan", "fills")
             fills = obj.get("fills", [])
             got = _bb_record_fills(fills)
             state.setdefault("done", []).append(d)
@@ -438,8 +485,15 @@ def _rpc_batch(url, calls, timeout=15):
     r = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                headers={"Content-Type": "application/json",
                                         "User-Agent": "hl-dash/1.0"})
-    with urllib.request.urlopen(r, timeout=timeout) as resp:
-        return {x["id"]: x.get("result") for x in json.load(resp)}
+    try:
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            out = {x["id"]: x.get("result") for x in json.load(resp)}
+        _api_count("evm" if "hyperliquid" in url else "arbitrum", "rpc_batch")
+        return out
+    except Exception:
+        _api_count("evm" if "hyperliquid" in url else "arbitrum",
+                   "rpc_batch", error=True)
+        raise
 
 
 def _bal_of(addr):
@@ -893,6 +947,99 @@ def api_whale_profile(addr):
 
 
 
+# ---------- asset charts (candles) ----------
+def api_assets():
+    """tradable asset list for the chart picker — perp names + spot
+    pairs, cached 10min. Free, keyless, official API."""
+    def go():
+        out = []
+        # main crypto perp dex (empty dex param = default)
+        meta = hl_post({"type": "meta"})
+        for u in meta.get("universe", []):
+            n = u.get("name")
+            if n:
+                out.append({"coin": n, "kind": "crypto"})
+        # HIP-3 deployer dexes: stocks, commodities, forex, indexes,
+        # pre-IPO — names arrive pre-prefixed ("xyz:TSLA")
+        try:
+            for d in hl_post({"type": "perpDexs"}):
+                dex = d.get("name") if isinstance(d, dict) else None
+                if not dex:
+                    continue
+                try:
+                    m = hl_post({"type": "meta", "dex": dex})
+                    for u in m.get("universe", []):
+                        n = u.get("name")
+                        if n:
+                            out.append({"coin": n, "kind": dex})
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            smeta, _ = hl_post({"type": "spotMetaAndAssetCtxs"})
+            for u in smeta.get("universe", []):
+                n = u.get("name")
+                if n:
+                    out.append({"coin": n, "kind": "spot"})
+        except Exception:
+            pass
+        return {"assets": out}
+    return cached("assets", 600_000, go)
+
+
+_CANDLE_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000,
+              "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
+
+def api_candles(coin, interval, hours):
+    """candleSnapshot proxy — bounds: <=5000 candles per call, cache
+    short for fast intervals, long for daily."""
+    if coin not in {a["coin"] for a in api_assets()["assets"]}:
+        return {"error": "unknown coin"}, 400
+    if interval not in _CANDLE_MS:
+        return {"error": "bad interval"}, 400
+    hours = max(1, min(int(hours), 24 * 365))
+    step = _CANDLE_MS[interval]
+    hours = min(hours, step * 5000 // 3_600_000)     # API cap: 5000 rows
+    end = now_ms()
+    start = end - hours * 3_600_000
+    ttl = min(max(step // 2, 15_000), 300_000)
+    key = f"candles:{coin}:{interval}:{hours}"
+    def go():
+        d = hl_post({"type": "candleSnapshot",
+                     "req": {"coin": coin, "interval": interval,
+                             "startTime": start, "endTime": end}},
+                    timeout=20)
+        if not isinstance(d, list):
+            return {"error": "no data"}
+        return {"coin": coin, "interval": interval,
+                "candles": [{"t": c["t"], "o": float(c["o"]),
+                             "h": float(c["h"]), "l": float(c["l"]),
+                             "c": float(c["c"]), "v": float(c["v"]),
+                             "n": c["n"]} for c in d],
+                "ts_ms": now_ms()}
+    try:
+        return cached(key, ttl, go), 200
+    except Exception as e:
+        return {"error": str(e)[:120]}, 502
+
+
+def api_settings_update(body):
+    """user-facing controls — currently just the poll cadence.
+    writes whales.toml so it survives restarts."""
+    secs = body.get("poll_secs")
+    allowed = (60, 300, 600, 900, 1800, 3600, 21600, 43200, 86400)
+    if secs is not None:
+        if int(secs) not in allowed:
+            return {"error": "pick a listed interval"}, 400
+        cfg = load_whales()
+        cfg["poll_secs"] = int(secs)
+        save_whales(cfg)
+        with _whale_lock:
+            _whales["poll_secs"] = int(secs)
+    return {"ok": True, "poll_secs": int(load_whales().get("poll_secs", 60))}, 200
+
+
 def api_state():
     """Minimal market strip for the top bar — HYPE mid from allMids."""
     def go():
@@ -973,6 +1120,24 @@ class H(BaseHTTPRequestHandler):
                 return self._json(api_whale_profile(addr))
             if p == "/api/buybacks":
                 return self._json(api_buybacks())
+            if p == "/api/apistats":
+                return self._json(api_apistats())
+            if p == "/api/assets":
+                try:
+                    return self._json(api_assets())
+                except Exception as e:
+                    return self._json({"error": str(e)[:120]}, 502)
+            if p == "/api/candles":
+                q = parse_qs(u.query)
+                obj, code = api_candles(
+                    q.get("coin", ["HYPE"])[0],
+                    q.get("interval", ["1h"])[0],
+                    q.get("hours", ["168"])[0])
+                return self._json(obj, code)
+            if p in ("/charts", "/charts.html"):
+                return self._file(STATIC / "charts.html")
+            if p in ("/settings", "/settings.html"):
+                return self._file(STATIC / "settings.html")
             if p == "/api/state":
                 return self._json(api_state())
             if p == "/api/ping":
@@ -1018,6 +1183,9 @@ class H(BaseHTTPRequestHandler):
                 return self._json(obj, code)
             if u.path == "/api/shutdown":
                 return self._json(api_shutdown())
+            if u.path == "/api/settings":
+                obj, code = api_settings_update(body)
+                return self._json(obj, code)
             self._send(404, b"not found", "text/plain")
         except (BrokenPipeError, ConnectionResetError):
             pass

@@ -22,6 +22,9 @@
       <div class="sh-grp">Monitor</div>
       <a class="sh-link" data-nav="whales" href="/"><span class="ic">◉</span><span class="lbl">Whales</span></a>
       <a class="sh-link" data-nav="buybacks" href="/buybacks"><span class="ic">↻</span><span class="lbl">Buybacks</span></a>
+      <a class="sh-link" data-nav="charts" href="/charts"><span class="ic">↗</span><span class="lbl">Charts</span></a>
+      <div class="sh-grp">System</div>
+      <a class="sh-link" data-nav="settings" href="/settings"><span class="ic">⚙</span><span class="lbl">Settings</span></a>
     </nav>
     <div class="sh-foot">
       <button id="sh-collapse" title="collapse sidebar">⇤</button>

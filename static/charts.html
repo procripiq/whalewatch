@@ -1,0 +1,300 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>charts</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.shell-main{display:flex;flex-direction:column}
+.ch-wrap{padding:10px 10px 14px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;box-sizing:border-box}
+.ch-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ch-bar select,.ch-bar input{background:var(--panel);border:1px solid var(--border);
+  color:var(--txt);border-radius:4px;padding:5px 8px;font-size:12px;font-family:inherit}
+.ch-bar .seg{display:flex;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.ch-bar .seg button{background:var(--panel);border:0;color:var(--dim);padding:5px 10px;
+  font-size:11px;cursor:pointer;font-family:inherit}
+.ch-bar .seg button.on{background:var(--panel2);color:var(--txt)}
+.sym-wrap{position:relative}
+.sym-drop{display:none;position:absolute;top:105%;left:0;width:290px;max-height:330px;
+  overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.sym-drop.open{display:block}
+.sym-item{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12px;cursor:pointer}
+.sym-item:hover,.sym-item.sel{background:var(--panel2)}
+.sym-item .nm{font-weight:600}
+.sym-item .bd{margin-left:auto;font-size:10px;color:var(--dim);border:1px solid var(--border);
+  border-radius:3px;padding:0 5px;text-transform:uppercase}
+.sym-item .bd.crypto{color:var(--green)} .sym-item .bd.spot{color:var(--blue,#6aa5ff)}
+.sym-none{padding:10px;font-size:12px;color:var(--dim)}
+.sym-count{font-size:10px;color:var(--dim);padding:4px 10px;border-bottom:1px solid var(--border)}
+.ch-stats{display:flex;gap:16px;font-size:12px;color:var(--dim);flex-wrap:wrap}
+.ch-stats b{color:var(--txt);font-variant-numeric:tabular-nums}
+.ch-main{flex:1;min-height:0;background:var(--panel);border:1px solid var(--border);
+  border-radius:6px;padding:12px 14px;display:flex;flex-direction:column}
+.ch-main h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);margin-bottom:6px;font-weight:600}
+#ch-cv{flex:1;min-height:0;width:100%;display:block}
+.ch-tip{position:fixed;pointer-events:none;background:var(--panel2);
+  border:1px solid var(--border);border-radius:4px;padding:5px 9px;font-size:11px;
+  display:none;z-index:50;white-space:pre;font-variant-numeric:tabular-nums}
+#offline{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+  align-items:center;justify-content:center;z-index:99}
+#offline .box{background:var(--panel);border:1px solid var(--border);
+  border-radius:8px;padding:22px;max-width:420px}
+</style></head><body>
+<div class="page-head">
+  <h1>Charts</h1>
+  <div class="stats dim" style="font-size:12px">hyperliquid · all assets · keyless</div>
+  <div class="grow"></div>
+</div>
+<div class="ch-wrap">
+  <div class="ch-bar">
+    <div class="sym-wrap">
+      <input id="sym-in" placeholder="search assets…  (try gold, apple, sp500)" style="width:230px" autocomplete="off" spellcheck="false">
+      <div class="sym-drop" id="sym-drop"></div>
+    </div>
+    <div class="seg" id="seg-int">
+      <button data-i="15m">15m</button><button data-i="1h" class="on">1h</button><button data-i="4h">4h</button><button data-i="1d">1D</button>
+    </div>
+    <div class="seg" id="seg-rng">
+      <button data-h="24">1D</button><button data-h="168" class="on">1W</button><button data-h="720">1M</button><button data-h="4320">6M</button>
+    </div>
+    <span class="dim" style="font-size:11px" id="ch-meta"></span>
+  </div>
+  <div class="ch-stats" id="ch-stats"></div>
+  <div class="ch-main">
+    <h2 id="ch-title">HYPE · 1h</h2>
+    <canvas id="ch-cv"></canvas>
+  </div>
+</div>
+<div class="ch-tip" id="tip"></div>
+<div id="offline"><div class="box"><h3>whalewatch isn't responding</h3>
+<p class="dim" style="font-size:13px;margin:0">Relaunch Whalewatch — this page reconnects by itself.</p></div></div>
+<script>
+const $ = id => document.getElementById(id);
+let COIN = localStorage.getItem("ww-ch-coin") || "HYPE";
+let INTV = "1h", HOURS = 168, CANDLES = null, META = {};
+
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
+function fmtP(v){
+  if (v >= 1000) return v.toLocaleString(undefined,{maximumFractionDigits:1});
+  if (v >= 1) return v.toFixed(2);
+  return v.toPrecision(4);
+}
+function fmtV(v){
+  return v>=1e9?(v/1e9).toFixed(2)+"B":v>=1e6?(v/1e6).toFixed(2)+"M":v>=1e3?(v/1e3).toFixed(1)+"K":v.toFixed(0);
+}
+
+let ASSETS = [];
+async function loadAssets(){
+  try{
+    const d = await fetch("/api/assets").then(r=>r.json());
+    ASSETS = (d.assets||[]);
+    ASSETS.forEach(a=>META[a.coin]=a.kind);
+  }catch(e){}
+}
+
+/* ---- type-ahead search ---- */
+let selIdx = -1, matches = [];
+function findMatches(q){
+  q = q.trim().toUpperCase();
+  if(!q) return [];
+  const bare = a => a.coin.includes(":") ? a.coin.split(":")[1] : a.coin;
+  const score = a => {
+    const c = a.coin.toUpperCase(), b = bare(a).toUpperCase();
+    if (b === q || c === q) return 0;
+    if (b.startsWith(q) || c.startsWith(q)) return 1;
+    if (b.includes(q) || c.includes(q)) return 2;
+    return -1;
+  };
+  return ASSETS.map(a => [score(a), a])
+    .filter(([s]) => s >= 0)
+    .sort((x, y) => x[0] - y[0] || x[1].coin.localeCompare(y[1].coin))
+    .slice(0, 60)
+    .map(([, a]) => a);
+}
+function renderDrop(){
+  const drop = $("sym-drop");
+  if(!matches.length){
+    drop.innerHTML = '<div class="sym-none">no matches — try a ticker like TSLA, GOLD, SP500, BTC</div>';
+  } else {
+    drop.innerHTML = `<div class="sym-count">${matches.length} match${matches.length>1?"es":""} — ↑↓ pick · enter select</div>` +
+      matches.map((a,i)=>`<div class="sym-item${i===selIdx?" sel":""}" data-coin="${a.coin}">
+        <span class="nm">${a.coin}</span><span class="bd ${a.kind}">${a.kind}</span></div>`).join("");
+    drop.querySelectorAll(".sym-item").forEach(el=>{
+      el.onmousedown = e => { e.preventDefault(); pick(el.dataset.coin); };
+    });
+  }
+  drop.classList.add("open");
+}
+function pick(coin){
+  COIN = coin;
+  $("sym-in").value = coin;
+  try{localStorage.setItem("ww-ch-coin",coin)}catch(_){}
+  closeDrop();
+  load();
+}
+function closeDrop(){ $("sym-drop").classList.remove("open"); selIdx = -1; matches = []; }
+
+function draw(){
+  const cv=$("ch-cv");
+  const dpr=window.devicePixelRatio||1;
+  const r=cv.getBoundingClientRect();
+  if(r.width<10||r.height<10)return;
+  cv.width=r.width*dpr;cv.height=r.height*dpr;
+  const c=cv.getContext("2d");c.scale(dpr,dpr);
+  const W=r.width,H=r.height;
+  c.clearRect(0,0,W,H);
+  if(!CANDLES||!CANDLES.length){c.fillStyle=css("--dim");c.font="12px sans-serif";c.textAlign="center";c.fillText("no data",W/2,H/2);return}
+  const cs=CANDLES;
+  const volH=Math.round((H-30)*0.16), gap=6;
+  const priceH=H-30-volH-gap;
+  const L=56,R=10,T=8;
+  let lo=Infinity,hi=-Infinity,vmax=0;
+  cs.forEach(k=>{lo=Math.min(lo,k.l);hi=Math.max(hi,k.h);vmax=Math.max(vmax,k.v)});
+  if(!(hi>lo)){hi=lo+1e-9}
+  const pad=(hi-lo)*0.05;hi+=pad;lo-=pad;
+  const xw=(W-L-R)/cs.length;
+  const x=i=>L+xw*(i+0.5);
+  const yp=v=>T+priceH*(1-(v-lo)/(hi-lo));
+  const yv=v=>T+priceH+gap+volH*(1-v/(vmax||1));
+  // gridlines
+  c.strokeStyle=css("--border");c.fillStyle=css("--dim");c.lineWidth=1;
+  c.font="10px "+(css("--mono")||"monospace");c.textAlign="right";
+  for(let g=0;g<=4;g++){
+    const v=lo+(hi-lo)*g/4,y=yp(v);
+    c.globalAlpha=.5;c.beginPath();c.moveTo(L,y);c.lineTo(W-R,y);c.stroke();c.globalAlpha=1;
+    c.fillText(fmtP(v),L-6,y+3);
+  }
+  // time labels
+  c.textAlign="center";
+  const step=Math.ceil(cs.length/6);
+  for(let i=0;i<cs.length;i+=step){
+    const dt=new Date(cs[i].t);
+    const lbl=(INTV==="1d")
+      ? dt.toLocaleString(undefined,{month:"short"})+" "+dt.getDate()
+      : (dt.getMonth()+1)+"/"+dt.getDate()+" "+String(dt.getHours()).padStart(2,"0")+":00";
+    c.fillText(lbl,x(i),H-4);
+  }
+  // candles
+  const bw=Math.max(1,xw*0.65);
+  cs.forEach((k,i)=>{
+    const up=k.c>=k.o;
+    const col=up?css("--green"):"#e5484d";
+    c.strokeStyle=col;c.fillStyle=col;c.lineWidth=1;
+    c.beginPath();c.moveTo(x(i),yp(k.h));c.lineTo(x(i),yp(k.l));c.stroke();
+    const y1=yp(Math.max(k.o,k.c)),y2=yp(Math.min(k.o,k.c));
+    c.globalAlpha=up?0.9:0.85;
+    c.fillRect(x(i)-bw/2,y1,bw,Math.max(1,y2-y1));
+    c.globalAlpha=.4;
+    c.fillRect(x(i)-bw/2,yv(k.v),bw,T+priceH+gap+volH-yv(k.v));
+    c.globalAlpha=1;
+  });
+  // last price line
+  const last=cs[cs.length-1];
+  if(last){
+    c.strokeStyle=css("--amber");c.setLineDash([4,4]);c.beginPath();
+    c.moveTo(L,yp(last.c));c.lineTo(W-R,yp(last.c));c.stroke();c.setLineDash([]);
+    c.fillStyle=css("--amber");c.textAlign="left";
+    c.fillText(fmtP(last.c),L+4,yp(last.c)-4);
+  }
+}
+
+function hoverTip(){
+  const cv=$("ch-cv");
+  cv.onmousemove=e=>{
+    if(!CANDLES||!CANDLES.length)return;
+    const r=cv.getBoundingClientRect();
+    const L=56,R=10;
+    const n=CANDLES.length;
+    const xw=(r.width-L-R)/n;
+    const i=Math.floor((e.clientX-r.left-L)/xw);
+    if(i<0||i>=n){$("tip").style.display="none";return}
+    const k=CANDLES[i];
+    const dt=new Date(k.t);
+    $("tip").textContent=
+      dt.toLocaleString()+"\n"+
+      "o "+fmtP(k.o)+"  h "+fmtP(k.h)+"\n"+
+      "l "+fmtP(k.l)+"  c "+fmtP(k.c)+"\n"+
+      "vol "+fmtV(k.v)+" · "+k.n+" trades";
+    $("tip").style.display="block";
+    $("tip").style.left=(e.clientX+14)+"px";
+    $("tip").style.top=(e.clientY-10)+"px";
+  };
+  cv.onmouseleave=()=>$("tip").style.display="none";
+}
+
+async function load(){
+  $("ch-title").textContent=COIN+" · "+INTV;
+  try{
+    const d=await fetch(`/api/candles?coin=${encodeURIComponent(COIN)}&interval=${INTV}&hours=${HOURS}`)
+      .then(r=>r.json());
+    if(d.error){$("ch-meta").textContent=d.error;CANDLES=[];draw();return}
+    CANDLES=d.candles;
+    const n=CANDLES.length;
+    if(n){
+      const first=CANDLES[0],last=CANDLES[n-1];
+      const chg=(last.c/first.o-1)*100;
+      let hi=0,lo=Infinity,vol=0;
+      CANDLES.forEach(k=>{hi=Math.max(hi,k.h);lo=Math.min(lo,k.l);vol+=k.v});
+      $("ch-stats").innerHTML=
+        `<span>last <b>$${fmtP(last.c)}</b></span>`+
+        `<span>chg <b style="color:${chg>=0?"var(--green)":"#e5484d"}">${chg>=0?"+":""}${chg.toFixed(2)}%</b></span>`+
+        `<span>high <b>$${fmtP(hi)}</b></span>`+
+        `<span>low <b>$${fmtP(lo)}</b></span>`+
+        `<span>vol <b>${fmtV(vol)} ${COIN.includes(":")?COIN.split(":")[1]:COIN}</b></span>`+
+        `<span class="dim">${n} candles${META[COIN]?" · "+META[COIN]:""}</span>`;
+      $("ch-meta").textContent="";
+    }
+    $("offline").style.display="none";
+    draw();
+  }catch(e){
+    $("offline").style.display="flex";
+  }
+}
+
+$("sym-in").value=COIN;
+$("sym-in").addEventListener("input", e=>{
+  selIdx = -1;
+  matches = findMatches(e.target.value);
+  if(e.target.value.trim()) renderDrop(); else closeDrop();
+});
+$("sym-in").addEventListener("focus", e=>{
+  e.target.select();
+  if(e.target.value.trim() && e.target.value !== COIN){
+    matches = findMatches(e.target.value); if(matches.length) renderDrop();
+  }
+});
+$("sym-in").addEventListener("keydown", e=>{
+  if(e.key === "ArrowDown" || e.key === "ArrowUp"){
+    e.preventDefault();
+    if(!matches.length) return;
+    selIdx = (selIdx + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+    renderDrop();
+  } else if(e.key === "Enter"){
+    e.preventDefault();
+    if(selIdx >= 0 && matches[selIdx]) pick(matches[selIdx].coin);
+    else if(matches.length) pick(matches[0].coin);
+    else {
+      const v = e.target.value.trim().toUpperCase();
+      if(ASSETS.some(a=>a.coin===v)) pick(v);
+    }
+  } else if(e.key === "Escape"){ closeDrop(); e.target.blur(); }
+});
+document.addEventListener("click", e=>{
+  if(!e.target.closest(".sym-wrap")) closeDrop();
+});
+$("seg-int").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  $("seg-int").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");INTV=b.dataset.i;load();
+});
+$("seg-rng").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  $("seg-rng").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");HOURS=+b.dataset.h;load();
+});
+window.addEventListener("resize",()=>draw());
+loadAssets().then(load);
+hoverTip();
+setInterval(load,60000);
+</script>
+<script src="/static/shell.js" data-page="charts"></script>
+</body></html>

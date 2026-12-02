@@ -1,0 +1,121 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>settings</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.st-wrap{padding:10px 10px 24px;display:flex;flex-direction:column;gap:10px;max-width:900px}
+.st-panel{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:14px 16px}
+.st-panel h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);margin-bottom:10px;font-weight:600}
+.st-panel .desc{font-size:12px;color:var(--dim);margin-bottom:10px;line-height:1.5}
+.int-grid{display:flex;gap:6px;flex-wrap:wrap}
+.int-grid button{background:var(--panel2);border:1px solid var(--border);color:var(--dim);
+  border-radius:4px;padding:7px 14px;font-size:12px;cursor:pointer;font-family:inherit}
+.int-grid button.on{border-color:var(--green);color:var(--green)}
+.int-grid button:hover{color:var(--txt)}
+.stat-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.stat-cell .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:3px}
+.stat-cell .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat-cell .v.g{color:var(--green)}
+table.st-t{width:100%;border-collapse:collapse;font-size:12px}
+table.st-t td{padding:4px 6px;border-bottom:1px solid var(--border)}
+table.st-t td:first-child{color:var(--dim)}
+table.st-t td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.st-note{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.5}
+#save-msg{font-size:12px;color:var(--green);margin-left:10px}
+</style></head><body>
+<div class="page-head">
+  <h1>Settings</h1>
+  <div class="stats dim" style="font-size:12px">controls · connection usage</div>
+  <div class="grow"></div>
+</div>
+<div class="st-wrap">
+  <div class="st-panel">
+    <h2>update interval</h2>
+    <div class="desc">How often whalewatch polls Hyperliquid for wallet balances,
+      positions and buyback fills. Slower = fewer API calls. Even at 24h no buyback
+      fills are lost — the API keeps a ~9-day fill buffer, and the app backfills
+      any gap at startup. Takes effect on the next cycle.</div>
+    <div class="int-grid" id="ints">
+      <button data-s="60">1 min</button>
+      <button data-s="300">5 min</button>
+      <button data-s="600">10 min</button>
+      <button data-s="900">15 min</button>
+      <button data-s="1800">30 min</button>
+      <button data-s="3600">1 hour</button>
+      <button data-s="21600">6 hours</button>
+      <button data-s="43200">12 hours</button>
+      <button data-s="86400">24 hours</button>
+      <span id="save-msg"></span>
+    </div>
+  </div>
+  <div class="st-panel">
+    <h2>connection usage</h2>
+    <div class="desc">whalewatch uses plain REST polling — <b style="color:var(--txt)">zero websocket
+      connections</b>. Every outbound call is counted below, live.</div>
+    <div class="stat-rows">
+      <div class="stat-cell"><div class="k">websockets</div><div class="v g">0</div></div>
+      <div class="stat-cell"><div class="k">calls / min</div><div class="v" id="a-rate">—</div></div>
+      <div class="stat-cell"><div class="k">last 5 min</div><div class="v" id="a-5m">—</div></div>
+      <div class="stat-cell"><div class="k">last hour</div><div class="v" id="a-1h">—</div></div>
+      <div class="stat-cell"><div class="k">total this run</div><div class="v" id="a-tot">—</div></div>
+      <div class="stat-cell"><div class="k">errors</div><div class="v" id="a-err">—</div></div>
+    </div>
+    <table class="st-t" id="a-targets"></table>
+    <table class="st-t" id="a-types" style="margin-top:8px"></table>
+    <div class="st-note" id="a-note"></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let curSecs = 60;
+
+function paintInts(){
+  $("ints").querySelectorAll("button").forEach(b=>{
+    b.classList.toggle("on", +b.dataset.s === curSecs);
+  });
+}
+$("ints").querySelectorAll("button").forEach(b=>b.onclick=async()=>{
+  try{
+    const r = await fetch("/api/settings",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({poll_secs:+b.dataset.s})}).then(r=>r.json());
+    if(r.ok){
+      curSecs = r.poll_secs;
+      paintInts();
+      $("save-msg").textContent = "saved";
+      setTimeout(()=>$("save-msg").textContent="",2000);
+    }
+  }catch(e){}
+});
+
+async function poll(){
+  try{
+    const d = await fetch("/api/apistats").then(r=>r.json());
+    curSecs = d.poll_secs || curSecs;
+    paintInts();
+    $("a-rate").textContent = d.per_min;
+    $("a-5m").textContent = d.last_5min;
+    $("a-1h").textContent = d.last_hour;
+    $("a-tot").textContent = d.total;
+    $("a-err").textContent = d.errors;
+    $("a-err").style.color = d.errors ? "#e5484d" : "";
+    const tgt = Object.entries(d.by_target||{}).sort((a,b)=>b[1]-a[1]);
+    $("a-targets").innerHTML = "<tr><td style='color:var(--txt);font-weight:600'>endpoint</td><td style='color:var(--txt);font-weight:600'>calls</td></tr>" +
+      tgt.map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+    const typ = Object.entries(d.by_type||{});
+    $("a-types").innerHTML = "<tr><td style='color:var(--txt);font-weight:600'>call type</td><td style='color:var(--txt);font-weight:600'>calls</td></tr>" +
+      typ.map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+    const up = Math.round((d.ts_ms - d.since_ms)/60000);
+    $("a-note").textContent =
+      `counting since app start (${up} min ago) · current interval: ` +
+      (curSecs >= 3600 ? (curSecs/3600) + "h" : curSecs >= 60 ? (curSecs/60) + "min" : curSecs + "s") +
+      " · buyback gap-backfill may add extra hypurrscan calls in the first minutes after launch";
+  }catch(e){}
+}
+poll();
+setInterval(poll, 5000);
+</script>
+<script src="/static/shell.js" data-page="settings"></script>
+</body></html>
