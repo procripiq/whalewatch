@@ -9,7 +9,7 @@ the frame renderer evaluates the same math per frame for MP4/GIF.
 import re, math
 
 MASTER = "procripiq-logo.svg"
-DUR = 4.0                    # loop seconds
+DUR = 4.9                    # loop seconds
 FPS = 30
 
 # ----- pull static art + figure out of the master -----
@@ -26,23 +26,23 @@ GROUND = 390.0
 BAR_RECT = f'<rect x="{BAR_X-7:.1f}" y="{BAR_TOP:.1f}" width="14" height="95" rx="7"/>'
 
 # ---------------- timeline ----------------
-RUN_T0, RUN_T1 = 0.10, 1.55
-CRO_T1 = 1.68
-LEAP_T1 = 2.10
+RUN_T0, RUN_T1 = 0.10, 2.45
+CRO_T1 = 2.58
+LEAP_T1 = 3.00
 X0 = -170.0
 XJ = BAR_X - 90
 GRAB = (BAR_X - 6, 318.0)
 
 # ---------------- run geometry ----------------
-A_STEP = 40.0          # foot swing amplitude (half stride)
+A_STEP = 50.0          # foot swing amplitude (half stride)
 LIFT   = 42.0          # swing lift height
-L1, L2 = 34.0, 40.0    # thigh, shin — support leg stays near-straight at stance
+L1, L2 = 34.0, 44.0    # thigh, shin — support leg stays near-straight at stance
 LU, LF = 24.0, 21.0    # upper arm, forearm
 HIP0, SH_DX, SH_DY = -54.0, 19.0, -44.0   # hip height + shoulder offset (lean)
 RUN_V  = (XJ - X0) / (RUN_T1 - RUN_T0)
 # cadence favouring smoothness: ~5-6 frames per step at 30fps. Feet
 # slide slightly vs perfect ground sync — invisible at this size.
-P_STEP = 0.36
+P_STEP = 4.0 * A_STEP / RUN_V   # stance speed == ground speed → no foot skating
 W = 2 * math.pi / P_STEP     # angular speed of the leg cycle
 
 def ik(hip, foot):
@@ -59,8 +59,15 @@ def ik(hip, foot):
     return (k1 if k1[0] > k2[0] else k2), (fx, fy)
 
 def foot(th, A=A_STEP, H=LIFT):
-    """cycloid foot path rel. hip: stance slides back flat, swing arcs up"""
-    return (A * math.cos(th), min(0.0, H * math.sin(th)))
+    """foot path rel. hip. Stance (first half): flat, moves back at
+    constant speed = run speed so the foot stays planted. Swing: eased
+    forward return with a lifted arc (heel kicks up early)."""
+    p = (th / (2 * math.pi)) % 1.0
+    if p < 0.5:
+        return (A * (1 - 4 * p), 0.0)
+    q = (p - 0.5) * 2
+    e = q * q * (3 - 2 * q)
+    return (-A + 2 * A * e, -H * math.sin(math.pi * q) ** 0.8)
 
 def joints(th):
     """whole skeleton at run phase th → dict of named points (local coords)"""
@@ -148,7 +155,7 @@ LEAP = stick([
 # ---------------- SMIL construction ----------------
 kt = lambda t: f"{t/DUR:.4f}"
 CYC = P_STEP            # one full leg cycle (2 steps)
-NS = 12                 # rotation samples per cycle
+NS = 24                 # rotation samples per cycle
 
 def rot_anim(angles, cyc=CYC):
     """animateTransform rotate with sampled angles (deg) over one cycle"""
