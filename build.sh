@@ -61,8 +61,8 @@ mkdir -p "$OUT/.whalewatch-app"
 # app-menu entry, so the extracted files are disposable. Everything
 # else hides in .whalewatch-app/ (data lands there too, out of sight).
 cp pkg/Whalewatch.desktop "$OUT/"
-cp dist/whalewatch README.md pkg/install-app.sh pkg/icon.png \
-    "$OUT/.whalewatch-app/"
+cp dist/whalewatch dist/whalewatch-window README.md pkg/install-app.sh \
+    pkg/launch.sh pkg/icon.png "$OUT/.whalewatch-app/"
 chmod +x "$OUT/Whalewatch.desktop" "$OUT/.whalewatch-app/install-app.sh"
 (cd "$OUT" && zip -qr ../whalewatch-linux-x86_64.zip Whalewatch.desktop .whalewatch-app)
 
@@ -78,7 +78,8 @@ mkdir -p "$DEB/DEBIAN" "$DEB/opt/whalewatch" \
 cp pkg/deb/control "$DEB/DEBIAN/"
 cp dist/whalewatch-window "$DEB/opt/whalewatch/whalewatch"
 cp pkg/icon.png "$DEB/opt/whalewatch/"
-cp pkg/deb/whalewatch.desktop "$DEB/usr/share/applications/"
+cp pkg/deb/whalewatch.desktop pkg/deb/whalewatch-browser.desktop \
+    pkg/deb/whalewatch-uninstall.desktop "$DEB/usr/share/applications/"
 cp pkg/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/whalewatch.png"
 chmod 755 "$DEB/opt/whalewatch/whalewatch" \
     "$DEB/usr/share/applications/whalewatch.desktop"
