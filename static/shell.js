@@ -20,7 +20,8 @@
     <div class="sh-brand"><span class="lbl">whale</span><span class="dim">watch</span></div>
     <nav class="sh-nav">
       <div class="sh-grp">Monitor</div>
-      <a class="sh-link on" href="/"><span class="ic">◉</span><span class="lbl">Whales</span></a>
+      <a class="sh-link" data-nav="whales" href="/"><span class="ic">◉</span><span class="lbl">Whales</span></a>
+      <a class="sh-link" data-nav="buybacks" href="/buybacks"><span class="ic">↻</span><span class="lbl">Buybacks</span></a>
     </nav>
     <div class="sh-foot">
       <button id="sh-collapse" title="collapse sidebar">⇤</button>
@@ -42,6 +43,10 @@
 
   [...document.body.childNodes].forEach(n => {
     if (n !== side && n !== col) main.appendChild(n);
+  });
+  const me = (document.currentScript.dataset.page || "whales");
+  side.querySelectorAll(".sh-link").forEach(a => {
+    if (a.dataset.nav === me) a.classList.add("on");
   });
   document.body.append(side, col);
   document.body.classList.add("sh-page");

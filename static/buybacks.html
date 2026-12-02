@@ -1,0 +1,252 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>buybacks</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.bb-wrap{padding:10px 10px 24px;display:flex;flex-direction:column;gap:10px}
+.bb-cards{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+@media(max-width:1300px){.bb-cards{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:760px){.bb-cards{grid-template-columns:repeat(2,1fr)}}
+.bb-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  padding:12px 14px}
+.bb-card .k{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);margin-bottom:5px}
+.bb-card .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}
+.bb-card .s{font-size:11px;color:var(--dim);margin-top:3px}
+.bb-card .v.g{color:var(--green)} .bb-card .v.a{color:var(--amber)}
+.bb-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:1000px){.bb-grid{grid-template-columns:1fr}}
+.bb-chart{background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  padding:12px 14px}
+.bb-chart h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);margin-bottom:4px;font-weight:600}
+.bb-chart .sub{font-size:11px;color:var(--dim);margin-bottom:8px}
+.bb-chart .sub b{color:var(--txt)}
+.bb-chart canvas{display:block;width:100%;height:240px}
+.bb-note{color:var(--dim);font-size:11px;padding:0 2px}
+.bb-tip{position:fixed;pointer-events:none;background:var(--panel2);
+  border:1px solid var(--border);border-radius:4px;padding:5px 9px;font-size:11px;
+  display:none;z-index:50;white-space:pre;font-variant-numeric:tabular-nums}
+#offline{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+  align-items:center;justify-content:center;z-index:99}
+#offline .box{background:var(--panel);border:1px solid var(--border);
+  border-radius:8px;padding:22px;max-width:420px}
+</style></head><body>
+<div class="page-head">
+  <h1>Buybacks</h1>
+  <div class="stats dim" style="font-size:12px" id="hdrsub">assistance fund · HYPE spot</div>
+  <div class="grow"></div>
+  <span class="dim" style="font-size:12px" id="coverage"></span>
+</div>
+<div class="bb-wrap">
+  <div class="bb-cards">
+    <div class="bb-card"><div class="k">usd spent</div><div class="v g" id="c-usd">—</div><div class="s" id="c-usd-s"></div></div>
+    <div class="bb-card"><div class="k">hype accumulated</div><div class="v" id="c-hype">—</div><div class="s" id="c-hype-s"></div></div>
+    <div class="bb-card"><div class="k">avg purchase cost</div><div class="v a" id="c-avg">—</div><div class="s" id="c-avg-s"></div></div>
+    <div class="bb-card"><div class="k">today</div><div class="v" id="c-today">—</div><div class="s" id="c-today-s"></div></div>
+    <div class="bb-card"><div class="k">% of max supply</div><div class="v" id="c-supply">—</div><div class="s">of 1.00B HYPE</div></div>
+    <div class="bb-card"><div class="k">30d daily avg</div><div class="v" id="c-30d">—</div><div class="s" id="c-30d-s"></div></div>
+  </div>
+  <div class="bb-grid">
+    <div class="bb-chart"><h2>hype accumulation</h2><div class="sub" id="s-acc"></div><canvas id="ch-acc"></canvas></div>
+    <div class="bb-chart"><h2>daily usd buybacks</h2><div class="sub" id="s-usd"></div><canvas id="ch-usd"></canvas></div>
+    <div class="bb-chart"><h2>avg purchase price</h2><div class="sub" id="s-px"></div><canvas id="ch-px"></canvas></div>
+    <div class="bb-chart"><h2>daily hype buybacks</h2><div class="sub" id="s-hype"></div><canvas id="ch-hype"></canvas></div>
+  </div>
+  <div class="bb-note" id="method"></div>
+</div>
+<div class="bb-tip" id="tip"></div>
+<div id="offline"><div class="box"><h3>whalewatch isn't responding</h3>
+<p class="dim" style="font-size:13px;margin:0">Relaunch Whalewatch — this page reconnects by itself.</p></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const fmt$ = (v, d=0) => "$" + (Math.abs(v) >= 1e9 ? (v/1e9).toFixed(2)+"B" : Math.abs(v) >= 1e6 ? (v/1e6).toFixed(2)+"M" : v.toLocaleString(undefined,{maximumFractionDigits:d}));
+const fmtH = v => Math.abs(v) >= 1e6 ? (v/1e6).toFixed(2)+"M" : Math.abs(v) >= 1e3 ? (v/1e3).toFixed(1)+"K" : v.toFixed(0);
+const fmtD = d => d.slice(2).replace(/-/g,"/");
+let DATA = null;
+
+/* ---------- tiny canvas chart kit ---------- */
+function setup(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const c = cv.getContext("2d");
+  c.scale(dpr, dpr);
+  return [c, r.width, r.height];
+}
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function ticks(max, n=4) {
+  if (max <= 0) return [0, 1];
+  const raw = max / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].find(m => m * mag >= raw) * mag;
+  const out = [];
+  for (let v = 0; v <= max + step * 0.01; v += step) out.push(v);
+  return out;
+}
+function frame(c, W, H, ylab, fmtv) {
+  const L = 52, R = 8, T = 6, B = 20;
+  const grid = css("--border"), dim = css("--dim");
+  c.strokeStyle = grid; c.fillStyle = dim; c.lineWidth = 1;
+  c.font = "10px " + css("--mono") || "10px monospace";
+  const ts = ticks(ylab);
+  const y = v => T + (H - T - B) * (1 - v / (ts[ts.length-1] || 1));
+  c.textAlign = "right";
+  ts.forEach(v => {
+    c.globalAlpha = .5; c.beginPath(); c.moveTo(L, y(v)); c.lineTo(W - R, y(v)); c.stroke(); c.globalAlpha = 1;
+    c.fillText(fmtv(v), L - 6, y(v) + 3);
+  });
+  return { L, R, T, B, y, ymax: ts[ts.length-1] || 1 };
+}
+function xlabels(c, W, H, fr, days) {
+  const dim = css("--dim"); c.fillStyle = dim; c.textAlign = "center";
+  const n = days.length, step = Math.ceil(n / 6);
+  for (let i = 0; i < n; i += step) {
+    const x = fr.L + (W - fr.L - fr.R) * (i / Math.max(n - 1, 1));
+    const dt = new Date(days[i] + "T00:00:00Z");
+    c.fillText(dt.toLocaleString(undefined,{month:"short"}) + " '" + String(dt.getFullYear()).slice(2), x, H - 6);
+  }
+}
+function hover(cv, days, fr, W, H, lines) {
+  cv.onmousemove = e => {
+    const r = cv.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const n = days.length;
+    const i = Math.round((mx - fr.L) / (W - fr.L - fr.R) * (n - 1));
+    if (i < 0 || i >= n) { $("tip").style.display = "none"; return; }
+    const tip = $("tip");
+    tip.textContent = lines.map(([lbl, arr, f]) => lbl + ": " + f(arr[i])).join("\n") + "\n" + days[i];
+    tip.style.display = "block";
+    tip.style.left = (e.clientX + 14) + "px";
+    tip.style.top = (e.clientY - 10) + "px";
+  };
+  cv.onmouseleave = () => $("tip").style.display = "none";
+}
+
+/* ---------- chart renderers ---------- */
+function drawArea(cv, days, vals, color, lblfmt) {
+  const [c, W, H] = setup(cv);
+  const fr = frame(c, W, H, Math.max(...vals), lblfmt);
+  const n = vals.length, xw = W - fr.L - fr.R;
+  const x = i => fr.L + xw * (i / Math.max(n - 1, 1));
+  c.beginPath();
+  vals.forEach((v, i) => i ? c.lineTo(x(i), fr.y(v)) : c.moveTo(x(0), fr.y(v)));
+  c.strokeStyle = color; c.lineWidth = 1.6; c.stroke();
+  c.lineTo(x(n-1), fr.y(0)); c.lineTo(x(0), fr.y(0)); c.closePath();
+  c.globalAlpha = .12; c.fillStyle = color; c.fill(); c.globalAlpha = 1;
+  xlabels(c, W, H, fr, days);
+  hover(cv, days, fr, W, H, [["total", vals, v => fmtH(v) + " HYPE"]]);
+}
+function drawBars(cv, days, vals, ma, color, lblfmt, unit) {
+  const [c, W, H] = setup(cv);
+  const fr = frame(c, W, H, Math.max(...vals, ...ma.filter(v=>v)), lblfmt);
+  const n = vals.length, xw = W - fr.L - fr.R;
+  const bw = Math.max(1, xw / n * 0.7);
+  c.fillStyle = color;
+  vals.forEach((v, i) => {
+    const x = fr.L + xw * (i / n) + (xw / n - bw) / 2;
+    c.globalAlpha = .55;
+    c.fillRect(x, fr.y(v), bw, Math.max(1, fr.y(0) - fr.y(v)));
+  });
+  c.globalAlpha = 1;
+  c.beginPath();
+  let started = false;
+  ma.forEach((v, i) => {
+    if (!v) return;
+    const x = fr.L + xw * ((i + .5) / n);
+    started ? c.lineTo(x, fr.y(v)) : c.moveTo(x, fr.y(v));
+    started = true;
+  });
+  c.strokeStyle = css("--amber"); c.lineWidth = 1.4; c.stroke();
+  xlabels(c, W, H, fr, days);
+  hover(cv, days, fr, W, H, [["day", vals, v => lblfmt(v) + unit], ["30d avg", ma, v => v ? lblfmt(v) + unit : "—"]]);
+}
+function drawPrice(cv, days, daily, cum) {
+  const [c, W, H] = setup(cv);
+  const mx = Math.max(...daily.filter(v => v), 1);
+  const fr = frame(c, W, H, mx, v => "$" + v.toFixed(0));
+  const n = daily.length, xw = W - fr.L - fr.R;
+  const x = i => fr.L + xw * (i / Math.max(n - 1, 1));
+  c.beginPath();
+  let started = false;
+  daily.forEach((v, i) => {
+    if (!v) return;
+    started ? c.lineTo(x(i), fr.y(v)) : c.moveTo(x(i), fr.y(v));
+    started = true;
+  });
+  c.strokeStyle = css("--amber"); c.lineWidth = 1.3; c.stroke();
+  c.beginPath();
+  started = false;
+  cum.forEach((v, i) => {
+    if (!v) return;
+    started ? c.lineTo(x(i), fr.y(v)) : c.moveTo(x(i), fr.y(v));
+    started = true;
+  });
+  c.strokeStyle = css("--green"); c.lineWidth = 1.5; c.setLineDash([5, 4]); c.stroke();
+  c.setLineDash([]);
+  xlabels(c, W, H, fr, days);
+  hover(cv, days, fr, W, H, [["daily avg", daily, v => v ? "$" + v.toFixed(2) : "—"], ["cumul avg", cum, v => v ? "$" + v.toFixed(2) : "—"]]);
+}
+
+/* ---------- data ---------- */
+function render(d) {
+  const st = d.stats, S = d.daily;
+  const days = S.map(r => r.d);
+  const hype = S.map(r => r.hype), usd = S.map(r => r.usd);
+  // cumulative series
+  let ch = 0, cu = 0;
+  const accH = [], cumPx = [];
+  S.forEach(r => {
+    ch += r.hype; cu += r.usd;
+    accH.push(ch);
+    cumPx.push(ch > 0 ? cu / ch : 0);
+  });
+  const dayPx = S.map(r => r.hype > 0 ? r.usd / r.hype : 0);
+  const ma = arr => arr.map((_, i) => {
+    const w = arr.slice(Math.max(0, i - 29), i + 1);
+    return w.length >= 5 ? w.reduce((a, b) => a + b, 0) / w.length : 0;
+  });
+  $("c-usd").textContent = fmt$(st.total_usd);
+  $("c-hype").textContent = fmtH(st.total_hype);
+  $("c-avg").textContent = "$" + st.avg_cost.toFixed(2);
+  $("c-today").textContent = fmt$(st.today_usd);
+  $("c-today-s").textContent = fmtH(st.today_hype) + " HYPE";
+  $("c-supply").textContent = st.pct_supply.toFixed(2) + "%";
+  $("c-30d").textContent = fmt$(st.avg30_usd);
+  const hypeNow = S.length ? hype[hype.length-1] : 0;
+  $("c-usd-s").textContent = "since " + (days[0] || "—");
+  $("c-hype-s").textContent = fmt$(st.total_hype * (window._mid || 0)) + " at mid";
+  $("c-avg-s").textContent = "cumul. avg";
+  $("c-30d-s").textContent = "per day";
+  $("coverage").textContent = st.seed_end ? "exact fills since " + st.seed_end : "";
+  $("s-acc").innerHTML = "total <b>" + fmtH(st.total_hype) + " HYPE</b>";
+  $("s-usd").innerHTML = "latest <b>" + fmt$(usd[usd.length-1]||0) + "</b> · 30d avg <b>" + fmt$(st.avg30_usd) + "</b>";
+  $("s-px").innerHTML = "cumul avg <b>$" + st.avg_cost.toFixed(2) + "</b> · amber daily · green cumulative";
+  $("s-hype").innerHTML = "latest <b>" + fmtH(hypeNow) + " HYPE</b>";
+  $("method").textContent = st.method || "";
+  drawArea($("ch-acc"), days, accH, css("--green"), fmtH);
+  drawBars($("ch-usd"), days, usd, ma(usd), css("--green"), fmt$, "");
+  drawPrice($("ch-px"), days, dayPx, cumPx);
+  drawBars($("ch-hype"), days, hype, ma(hype), css("--blue"), fmtH, " HYPE");
+}
+
+async function poll() {
+  try {
+    const [bb, st] = await Promise.all([
+      fetch("/api/buybacks").then(r => r.json()),
+      fetch("/api/state").then(r => r.json()).catch(() => null),
+    ]);
+    if (st && st.price) window._mid = st.price.mid;
+    DATA = bb;
+    render(bb);
+    $("offline").style.display = "none";
+  } catch (e) {
+    $("offline").style.display = "flex";
+  }
+}
+poll();
+setInterval(poll, 30000);
+window.addEventListener("resize", () => DATA && render(DATA));
+</script>
+<script src="/static/shell.js" data-page="buybacks"></script>
+</body></html>

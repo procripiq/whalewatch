@@ -130,6 +130,198 @@ WHALE_EVENTS = DATA / "whale_events.jsonl"
 _fill_seen = set()                  # AF fill hashes already reported
 _fills_booted = False               # first cycle seeds recent buys as history
 
+# ---------- buyback tracker ----------
+# Pure AF spot-buyback history: seed file (immutable history, baked in)
+# + exact fills captured live. Seed covers through BB seed_end; the app
+# backfills the gap from the official API / hypurrscan once at boot.
+BB_SEED = RES_DIR / "buyback_seed.json"
+BB_FILLS = DATA / "buyback_fills.jsonl"
+BB_GAP_STATE = DATA / "buyback_gap_state.json"
+HYPE_MAX_SUPPLY = 1_000_000_000          # hard cap, verifiable constant
+_bb_seed = {"meta": {}, "daily": []}
+_bb_hashes = set()                       # persistent dedupe, restart-safe
+_bb_lock = threading.Lock()
+
+def _bb_load():
+    """seed + existing fills into memory at boot (idempotent)."""
+    global _bb_seed
+    try:
+        if BB_SEED.exists():
+            _bb_seed = json.loads(BB_SEED.read_text())
+    except Exception:
+        pass
+    try:
+        if BB_FILLS.exists():
+            with open(BB_FILLS) as f:
+                for line in f:
+                    try:
+                        _bb_hashes.add(json.loads(line)["h"])
+                    except Exception:
+                        pass
+    except OSError:
+        pass
+
+def _bb_record_fills(fills):
+    """persist exact AF HYPE buys — dedupe by fill hash, append-only.
+    fills: raw userFills rows (already filtered or not)."""
+    n = 0
+    rows = []
+    with _bb_lock:
+        for f in fills:
+            if f.get("coin") not in ("HYPE", "@107") or f.get("side") != "B":
+                continue
+            fh = f.get("hash") or f"{f['time']}{f['oid']}"
+            if fh in _bb_hashes:
+                continue
+            _bb_hashes.add(fh)
+            rows.append({"t": int(f["time"]), "px": float(f["px"]),
+                         "sz": float(f["sz"]), "h": fh})
+        if rows:
+            try:
+                BB_FILLS.parent.mkdir(parents=True, exist_ok=True)
+                with open(BB_FILLS, "a") as fo:
+                    for r in rows:
+                        fo.write(json.dumps(r, separators=(",", ":")) + "\n")
+                n = len(rows)
+            except OSError:
+                pass
+    return n
+
+def _bb_backfill_official(start_ms, end_ms):
+    """page userFillsByTime forward; official API serves only the 10k
+    newest fills, so this works for gaps up to ~9 days."""
+    out = []
+    t = start_ms
+    while t < end_ms:
+        try:
+            page = hl_post({"type": "userFillsByTime", "user": AF_ADDR,
+                            "startTime": t, "endTime": end_ms}, timeout=20)
+        except Exception:
+            break
+        if not page:
+            break
+        out.extend(page)
+        last = max(f["time"] for f in page)
+        if last <= t or len(page) < 2000:
+            break
+        t = last + 1
+        time.sleep(0.3)
+    return out
+
+def _bb_backfill_hypurrscan(day0, day1, state):
+    """slow polite per-day exact backfill for the deeper gap;
+    writes progress so restarts resume."""
+    import datetime as _dt
+    day = _dt.date.fromisoformat(day0)
+    end = _dt.date.fromisoformat(day1)
+    while day <= end:
+        d = day.isoformat()
+        day += _dt.timedelta(days=1)
+        if d in state.get("done", []):
+            continue
+        try:
+            req = urllib.request.Request(
+                "https://test.hypurrscan.io/address/" + AF_ADDR +
+                f"/fills?start_time={d}T00:00:00Z&end_time={d}T23:59:59Z&limit=2000",
+                headers={"User-Agent": "whalewatch/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                obj = json.loads(r.read())
+            fills = obj.get("fills", [])
+            got = _bb_record_fills(fills)
+            state.setdefault("done", []).append(d)
+            state["done"] = state["done"][-400:]
+            try:
+                BB_GAP_STATE.write_text(json.dumps(state))
+            except OSError:
+                pass
+        except Exception:
+            time.sleep(30)          # 429 etc — back off, retry same day
+            day = _dt.date.fromisoformat(d)
+            continue
+        time.sleep(3.2)             # hypurrscan quota is tight — be polite
+
+def _bb_gap_fill():
+    """one-shot background: close the gap between seed end and 'now'.
+    official API for short gaps, hypurrscan for the deep remainder."""
+    time.sleep(8)                   # let the first whale cycle land
+    try:
+        seed_days = [d["d"] for d in _bb_seed.get("daily", [])]
+        if not seed_days:
+            return
+        import datetime as _dt
+        seed_end = _dt.date.fromisoformat(seed_days[-1])
+        today = _dt.datetime.utcnow().date()
+        gap0 = seed_end + _dt.timedelta(days=1)
+        if gap0 >= today:
+            return                  # seed current — nothing to do
+        state = {}
+        try:
+            state = json.loads(BB_GAP_STATE.read_text())
+        except Exception:
+            pass
+        # exact recent window first: official 10k-fill reach (~9 days)
+        since = now_ms() - 9 * 86_400_000
+        fills = _bb_backfill_official(since, now_ms())
+        if fills:
+            _bb_record_fills(fills)
+        # deeper remainder, if any, via hypurrscan (slow, resumable)
+        cutoff = today - _dt.timedelta(days=9)
+        if gap0 < cutoff:
+            _bb_backfill_hypurrscan(
+                gap0.isoformat(), (cutoff - _dt.timedelta(days=1)).isoformat(), state)
+    except Exception:
+        pass
+
+def _bb_series():
+    """merged daily series: seed buckets + exact fills aggregated per day."""
+    import datetime as _dt
+    daily = {}
+    for row in _bb_seed.get("daily", []):
+        daily[row["d"]] = [row["hype"], row["usd"], 0]   # hype, usd, fills
+    seed_end = _bb_seed.get("meta", {}).get("exact_through", "")
+    try:
+        with open(BB_FILLS) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                d = _dt.datetime.utcfromtimestamp(r["t"] / 1000).date().isoformat()
+                if d <= seed_end:
+                    continue          # seed owns history — exact wins after
+                b = daily.setdefault(d, [0.0, 0.0, 0])
+                b[0] += r["sz"]
+                b[1] += r["sz"] * r["px"]
+                b[2] += 1
+    except OSError:
+        pass
+    out = [{"d": d, "hype": round(v[0], 2), "usd": round(v[1], 2), "fills": v[2]}
+           for d, v in sorted(daily.items()) if v[0] > 0 or v[1] > 0]
+    return out, seed_end
+
+def api_buybacks():
+    series, seed_end = _bb_series()
+    tot_hype = sum(r["hype"] for r in series)
+    tot_usd = sum(r["usd"] for r in series)
+    today = series[-1] if series else None
+    last30 = series[-30:]
+    avg30 = sum(r["usd"] for r in last30) / max(len(last30), 1)
+    return {"daily": series,
+            "stats": {
+                "total_hype": round(tot_hype, 2),
+                "total_usd": round(tot_usd, 2),
+                "avg_cost": round(tot_usd / tot_hype, 2) if tot_hype else 0,
+                "today_usd": today["usd"] if today else 0,
+                "today_hype": today["hype"] if today else 0,
+                "avg30_usd": round(avg30, 2),
+                "pct_supply": round(tot_hype / HYPE_MAX_SUPPLY * 100, 3),
+                "seed_end": seed_end,
+                "method": _bb_seed.get("meta", {}).get("method", ""),
+            }, "ts_ms": now_ms()}
+
+_bb_load()
+threading.Thread(target=_bb_gap_fill, daemon=True).start()
+
 # ---------- optional Gumroad license gate ----------
 # OFF unless a product id is baked in (paid build) or set via env for
 # testing — the free release ships with this empty and never gates.
@@ -488,6 +680,7 @@ def _whale_cycle():
     if any(w["address"].lower() == AF_ADDR for w in wallets):
         try:
             fills = hl_post({"type": "userFills", "user": AF_ADDR})
+            _bb_record_fills(fills)
             fresh = sorted(fills, key=lambda f: f["time"])
             if len(_fill_seen) > 5000:
                 _fill_seen.clear()
@@ -756,6 +949,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html", "/whales"):
                 return self._file(STATIC / "index.html")
+            if p in ("/buybacks", "/buybacks.html"):
+                return self._file(STATIC / "buybacks.html")
             if p == "/favicon.ico":
                 return self._file(STATIC / "favicon.svg")
             if p.startswith("/api/") and _license_required() \
@@ -774,6 +969,8 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/whale_profile":
                 addr = parse_qs(u.query).get("addr", [""])[0]
                 return self._json(api_whale_profile(addr))
+            if p == "/api/buybacks":
+                return self._json(api_buybacks())
             if p == "/api/state":
                 return self._json(api_state())
             if p == "/api/ping":
