@@ -39,7 +39,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
-VERSION = "1.0.8"
+VERSION = "1.0.9"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -1468,6 +1468,31 @@ if __name__ == "__main__":
             win.add(wv)
             win.connect("destroy", lambda *_: Gtk.main_quit())
             win.show_all()
+
+            # external links (hypurrscan etc.) must leave the app window
+            # and open in the system browser. target=_blank first hits the
+            # "create" signal — answering with the same webview turns it
+            # into an in-view navigation, which decide-policy then catches.
+            def _policy(_wv, decision, dtype):
+                # NAVIGATION_ACTION = normal clicks, NEW_WINDOW_ACTION =
+                # target=_blank. Both: external links leave the app window
+                # and open in the system browser instead.
+                if dtype in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                             WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+                    try:
+                        uri = decision.get_navigation_action().get_request().get_uri() or ""
+                    except Exception:
+                        uri = ""
+                    if uri and not uri.startswith(("http://127.0.0.1", "http://localhost")):
+                        decision.ignore()
+                        import subprocess
+                        subprocess.Popen(["xdg-open", uri],
+                                         stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL)
+                        return True
+                return False
+            wv.connect("decide-policy", _policy)
+
             wv.load_uri(f"http://127.0.0.1:{port}")
             Gtk.main()
             os._exit(0)             # window closed — take the server down
