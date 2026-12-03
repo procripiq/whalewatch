@@ -91,17 +91,17 @@
   async function poll() {
     if (document.hidden) return;
     const jobs = [
-      ["/api/state", j => { if(j && j.error) throw 0; S.mid = j?.price?.mid; }],
+      ["/api/state", j => { if(j && j.error) throw 0; S.mid = j && j.price ? j.price.mid : null; }],
       ["/api/whales", j => {
         if(j && j.ts_ms) S.dataTs = j.ts_ms;   // when the backend last polled
         if(j && j.poll_secs) S.pollSecs = j.poll_secs;
-        S.nWallets = (j?.wallets || []).length;
+        S.nWallets = (j && j.wallets || []).length;
         if(window._wwNotify) window._wwNotify(j);
       }],
     ];
     let done = 0, ok = 0;
     await Promise.all(jobs.map(([u, apply]) =>
-      fetch(u, {signal: AbortSignal.timeout(8000)})
+      fetch(u)
         .then(r => r.json())
         .then(j => { apply(j); ok++; })
         .catch(() => {})

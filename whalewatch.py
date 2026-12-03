@@ -1155,9 +1155,11 @@ def api_candles(coin, interval, hours):
     """candleSnapshot proxy — bounds: <=5000 candles per call, cache
     short for fast intervals, long for daily."""
     try:
-        known = {a["coin"] for a in api_assets()["assets"]}
-        if known and coin not in known:
-            return {"error": "unknown coin"}, 400
+        ent = _cache.get("assets")           # non-blocking: validate only
+        if ent:                              # when the list is already warm —
+            known = {a["coin"] for a in ent[1]["assets"]}
+            if known and coin not in known:
+                return {"error": "unknown coin"}, 400
     except Exception:
         pass                        # list offline — let upstream decide
     if interval not in _CANDLE_MS:
@@ -1240,6 +1242,11 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        # the webkit webview disk-caches aggressively and nothing ever
+        # invalidates it — after an upgrade it can run a stale copy of a
+        # page against the new backend. everything here is localhost and
+        # tiny; correctness beats caching.
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -1403,6 +1410,9 @@ if __name__ == "__main__":
     _whale_hist_load()
     _whale_events_load()
     threading.Thread(target=_whale_loop, daemon=True).start()
+    # warm the chart asset list in the background — nothing user-facing
+    # may ever block on the scan, but the picker wants it early
+    threading.Thread(target=lambda: api_assets(), daemon=True).start()
     windowed = "--window" in sys.argv or "--windowed" in sys.argv
     if windowed:
         # native window preferred: server runs on a daemon thread,
