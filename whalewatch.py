@@ -1431,15 +1431,25 @@ if __name__ == "__main__":
         os.environ.setdefault(
             "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
         try:
-            import webview
+            # drive WebKitGTK directly — pywebview's injected bridge was
+            # implicated in page scripts dying inside the window while
+            # the same engine rendered the same page fine standalone.
+            import gi
+            gi.require_version("WebKit2", "4.1")
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk, WebKit2
             threading.Thread(target=httpd.serve_forever,
                              daemon=True).start()
-            webview.create_window("whalewatch",
-                                  f"http://127.0.0.1:{port}",
-                                  width=1440, height=900,
-                                  min_size=(960, 600))
-            webview.start()
-            sys.exit(0)
+            win = Gtk.Window(title="whalewatch")
+            win.set_default_size(1440, 900)
+            win.set_size_request(960, 600)
+            wv = WebKit2.WebView()
+            win.add(wv)
+            win.connect("destroy", lambda *_: Gtk.main_quit())
+            win.show_all()
+            wv.load_uri(f"http://127.0.0.1:{port}")
+            Gtk.main()
+            os._exit(0)             # window closed — take the server down
         except Exception as e:
             print(f"windowed mode unavailable ({e}) — using browser")
             try:
