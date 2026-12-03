@@ -76,6 +76,8 @@ mkdir -p "$DEB/DEBIAN" "$DEB/opt/whalewatch" \
     "$DEB/usr/share/applications" \
     "$DEB/usr/share/icons/hicolor/256x256/apps"
 cp pkg/deb/control "$DEB/DEBIAN/"
+cp pkg/deb/postinst "$DEB/DEBIAN/"
+chmod 755 "$DEB/DEBIAN/postinst"
 cp dist/whalewatch-window "$DEB/opt/whalewatch/whalewatch"
 cp pkg/icon.png "$DEB/opt/whalewatch/"
 cp pkg/deb/whalewatch.desktop pkg/deb/whalewatch-browser.desktop \
@@ -84,9 +86,9 @@ cp pkg/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/whalewatch.png"
 chmod 755 "$DEB/opt/whalewatch/whalewatch" \
     "$DEB/usr/share/applications/whalewatch.desktop"
 dpkg-deb --root-owner-group --build "$DEB" \
-    dist/whalewatch_1.0.6_amd64.deb > /dev/null
+    dist/whalewatch_1.0.7_amd64.deb > /dev/null
 
 echo "built: dist/whalewatch (zip, glibc>=2.17, browser-only)"
 echo "built: dist/whalewatch-window (deb, glibc>=2.35, window+browser)"
 echo "zip:   dist/whalewatch-linux-x86_64.zip"
-echo "deb:   dist/whalewatch_1.0.6_amd64.deb"
+echo "deb:   dist/whalewatch_1.0.7_amd64.deb"
