@@ -93,7 +93,29 @@ def api_apistats():
                 "poll_secs": int(load_whales().get("poll_secs", 60)),
                 "ts_ms": now}
 
+_rl_lock = threading.Lock()
+_rl_state = {"gap": 0.0, "last": 0.0}   # adaptive pacing for api.hyperliquid.xyz
+
+def _rl_pace():
+    """serialize outbound HL calls with an adaptive gap: any 429 doubles the
+    spacing (up to 8s), sustained success halves it back toward zero. Cheap
+    insurance against per-IP rate limits when several tools share the API."""
+    with _rl_lock:
+        gap = _rl_state["gap"]
+        wait = gap - (time.time() - _rl_state["last"])
+        if wait > 0:
+            time.sleep(wait)
+        _rl_state["last"] = time.time()
+
+def _rl_feedback(error_429):
+    with _rl_lock:
+        if error_429:
+            _rl_state["gap"] = min(8.0, max(0.5, _rl_state["gap"] * 2))
+        else:
+            _rl_state["gap"] = max(0.0, _rl_state["gap"] * 0.5)
+
 def hl_post(payload, timeout=10):
+    _rl_pace()
     r = urllib.request.Request(
         HL, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"})
@@ -105,7 +127,12 @@ def hl_post(payload, timeout=10):
         with urllib.request.urlopen(r, timeout=timeout) as resp:
             out = json.load(resp)
         _api_count("hyperliquid", kind)
+        _rl_feedback(False)
         return out
+    except urllib.error.HTTPError as e:
+        _api_count("hyperliquid", kind, error=True)
+        _rl_feedback(e.code == 429)
+        raise
     except Exception:
         _api_count("hyperliquid", kind, error=True)
         raise
@@ -320,10 +347,14 @@ def _bb_backfill_hypurrscan(day0, day1, state):
             except OSError:
                 pass
         except Exception:
+            _hs_gap[0] = min(20.0, _hs_gap[0] * 1.6 + 1)
             time.sleep(30)          # 429 etc — back off, retry same day
             day = _dt.date.fromisoformat(d)
             continue
-        time.sleep(3.2)             # hypurrscan quota is tight — be polite
+        _hs_gap[0] = max(3.2, _hs_gap[0] * 0.9)
+        time.sleep(_hs_gap[0])      # hypurrscan quota is tight — adaptive
+
+_hs_gap = [3.2]   # adaptive hypurrscan pacing, seconds
 
 def _bb_gap_fill():
     """one-shot background: close the gap between seed end and 'now'.
@@ -570,8 +601,13 @@ def _whale_poll_wallet(w, mids):
     row = {"address": addr, "label": w["label"], "group": w["group"],
            "track": w["track"], "error": None}
     try:
+        wd2 = None
+        if "perp" in w["track"] and "spot" in w["track"]:
+            # one combined call instead of two — halves per-wallet cost
+            wd2 = hl_post({"type": "webData2", "user": addr})
         if "perp" in w["track"]:
-            ch = hl_post({"type": "clearinghouseState", "user": addr})
+            ch = wd2["clearinghouseState"] if wd2 else \
+                hl_post({"type": "clearinghouseState", "user": addr})
             ms = ch["marginSummary"]
             row["perp"] = {"equity": float(ms["accountValue"]),
                            "margin_used": float(ms["totalMarginUsed"]),
@@ -610,7 +646,8 @@ def _whale_poll_wallet(w, mids):
                 else:
                     _liq_bands.pop(f"{addr}:{pos['coin']}", None)
         if "spot" in w["track"]:
-            sp = hl_post({"type": "spotClearinghouseState", "user": addr})
+            sp = ({"balances": wd2["spotState"]["balances"]} if wd2 else
+                  hl_post({"type": "spotClearinghouseState", "user": addr}))
             bals = []
             for b in sp["balances"]:
                 tot = float(b["total"])
