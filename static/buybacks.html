@@ -366,16 +366,20 @@ async function poll() {
     $("offline").style.display = "flex";
   }
 }
-$("bb-csv").onclick = () => {
+$("bb-csv").onclick = async () => {
   if(!DATA) return;
   const rows = [["date","hype","usd","fills"]]
-    .concat(DATA.daily.map(r => [r.d, r.hype, r.usd, r.fills]));
-  const blob = new Blob([rows.map(r => r.join(",")).join("\n")], {type: "text/csv"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "hype_buybacks_daily.csv";
-  a.click();
-  URL.revokeObjectURL(a.href);
+    .concat(DATA.daily.map(r => [r.d, r.hype, r.usd, r.n]));
+  const fn = "hype_buybacks_daily.csv";
+  const r = await fetch("/api/save_csv", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({filename: fn, content: rows.map(r => r.join(",")).join("\n")})}).then(r=>r.json()).catch(()=>null);
+  let t = document.getElementById("bb-toast");
+  if(!t){ t = document.createElement("div"); t.id = "bb-toast";
+    t.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:8px 16px;font-size:12px;z-index:99";
+    document.body.appendChild(t); }
+  t.textContent = r && r.ok ? "saved to ~/Downloads/" + fn : "save failed";
+  t.style.color = r && r.ok ? "var(--green)" : "#e5484d";
+  t.style.opacity = 1; clearTimeout(t._tm); t._tm = setTimeout(()=>t.style.opacity=0, 3000);
 };
 poll();
 setInterval(poll, 30000);

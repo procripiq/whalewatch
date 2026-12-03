@@ -423,17 +423,25 @@ function crosshair(e){
 }
 cv0.addEventListener("mouseleave", () => { if(window._geo){ if(window._geo.cross){ window._geo.cross=false; } _draw(); } });
 
+function toast(msg, bad){
+  let t = document.getElementById("ch-toast");
+  if(!t){ t = document.createElement("div"); t.id = "ch-toast";
+    t.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:8px 16px;font-size:12px;z-index:99";
+    document.body.appendChild(t); }
+  t.textContent = msg; t.style.color = bad ? "#e5484d" : "var(--green)";
+  t.style.opacity = 1; clearTimeout(t._tm);
+  t._tm = setTimeout(()=>t.style.opacity=0, 3000);
+}
+
 /* ---------- csv export ---------- */
-$("ch-csv").onclick = () => {
+$("ch-csv").onclick = async () => {
   if(!CANDLES || !CANDLES.length) return;
   const rows = [["time","open","high","low","close","volume","trades"]]
     .concat(CANDLES.map(k => [new Date(k.t).toISOString(), k.o, k.h, k.l, k.c, k.v, k.n]));
-  const blob = new Blob([rows.map(r => r.join(",")).join("\n")], {type: "text/csv"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${COIN.replace(":","-")}_${INTV}_${HOURS}h.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  const fn = `${COIN.replace(":","-")}_${INTV}_${HOURS}h.csv`;
+  const r = await fetch("/api/save_csv", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({filename: fn, content: rows.map(r => r.join(",")).join("\n")})}).then(r=>r.json()).catch(()=>null);
+  toast(r && r.ok ? "saved to ~/Downloads/" + fn : "save failed", !(r&&r.ok));
 };
 
 /* ---------- favorites grid view ---------- */
@@ -461,7 +469,7 @@ async function drawGrid(){
       const last = cs[cs.length-1], first = cs[0];
       const chg = (last.c/first.o-1)*100;
       const lbl = gv.querySelector(`[data-s="${coin}"]`);
-      if(lbl) lbl.innerHTML = ` · <b style="color:${chg>=0?"var(--green)":"#e5484d"}">${chg>=0?"+":""}${chg.toFixed(1)}%</b>`;
+      if(lbl) lbl.innerHTML = ` · $${last.c>=100?last.c.toFixed(2):last.c>=1?last.c.toFixed(3):last.c.toPrecision(3)} <b style="color:${chg>=0?"var(--green)":"#e5484d"}">${chg>=0?"+":""}${chg.toFixed(1)}%</b>`;
       const dpr = window.devicePixelRatio || 1;
       const r = cv.getBoundingClientRect();
       if(r.width < 10) continue;

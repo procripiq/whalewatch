@@ -39,7 +39,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -1335,6 +1335,14 @@ class H(BaseHTTPRequestHandler):
                 return self._file(STATIC / "help.html")
             if p in ("/chat", "/chat.html"):
                 return self._file(STATIC / "chat.html")
+            if p in ("/api/backup",):
+                try:
+                    with open(WHALES_FILE) as f:
+                        t = f.read()
+                except OSError:
+                    t = ""
+                return self._json({"version": VERSION, "whales_toml": t,
+                                   "ts_ms": now_ms()})
             if p == "/api/state":
                 return self._json(api_state())
             if p == "/api/ping":
@@ -1386,6 +1394,33 @@ class H(BaseHTTPRequestHandler):
                 return self._json(obj, code)
             if u.path == "/api/shutdown":
                 return self._json(api_shutdown())
+            if u.path == "/api/save_csv":
+                # downloads don't work inside the embedded webkit window —
+                # write straight to ~/Downloads instead (both modes)
+                try:
+                    fn = re.sub(r"[^A-Za-z0-9_.-]", "_", body.get("filename") or "whalewatch.csv")
+                    data = str(body.get("content") or "")
+                    dl = os.path.expanduser("~/Downloads")
+                    os.makedirs(dl, exist_ok=True)
+                    path = os.path.join(dl, fn)
+                    with open(path, "w") as f:
+                        f.write(data)
+                    return self._json({"ok": True, "path": path})
+                except Exception as e:
+                    return self._json({"error": str(e)[:200]}, 500)
+            if u.path == "/api/restore":
+                try:
+                    toml_txt = str(body.get("whales_toml") or "")
+                    if "[[wallet]]" in toml_txt or "poll_secs" in toml_txt:
+                        cfg = tomllib.loads(toml_txt)      # validate first
+                        for w in cfg.get("wallet", []):
+                            assert w.get("address", "").startswith("0x")
+                        with open(WHALES_FILE, "w") as f:
+                            f.write(toml_txt)
+                        threading.Thread(target=_whale_cycle, daemon=True).start()
+                    return self._json({"ok": True})
+                except Exception as e:
+                    return self._json({"error": str(e)[:200]}, 400)
             if u.path == "/api/settings":
                 obj, code = api_settings_update(body)
                 return self._json(obj, code)
