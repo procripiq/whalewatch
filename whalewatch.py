@@ -44,7 +44,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -207,6 +207,9 @@ EVM_USDC = "0xb88339CB7199b77E23DB6E890353E22632Ba630f"
 ARB_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
 TRACK_FLAGS = {"perp", "spot", "staking", "evm", "arbitrum"}
 AF_ADDR = "0xfefefefefefefefefefefefefefefefefefefefe"
+_hb_last = time.monotonic()           # last client request — pages poll constantly
+HB_TIMEOUT = int(os.environ.get("WW_HB_TIMEOUT", "300"))                     # 5 min with zero clients = nobody's listening
+
 _whales = {"ts_ms": 0, "poll_secs": 60, "wallets": [], "error": None,
            "events": []}
 _whale_lock = threading.Lock()
@@ -1288,6 +1291,8 @@ class H(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_GET(self):
+        global _hb_last
+        _hb_last = time.monotonic()
         u = urlparse(self.path)
         p = u.path
         try:
@@ -1372,6 +1377,8 @@ class H(BaseHTTPRequestHandler):
                 pass
 
     def do_POST(self):
+        global _hb_last
+        _hb_last = time.monotonic()
         u = urlparse(self.path)
         host = self.headers.get("Host", "")
         if not re.match(r"^(127\.0\.0\.1|localhost)(:\d+)?$", host):
@@ -1455,6 +1462,40 @@ def _open_external(uri):
         pass
 
 
+def _heartbeat_watch():
+    """browser-mode safety: if no client has talked to the server for
+    HB_TIMEOUT seconds, nothing is listening — shut down instead of
+    polling upstream APIs forever in the background. monotonic clock
+    means suspend/resume doesn't count as absence."""
+    while True:
+        time.sleep(20)
+        if time.monotonic() - _hb_last > HB_TIMEOUT:
+            try:
+                with open(os.path.join(DATA, "launch.log"), "a") as f:
+                    f.write(f"{time.ctime()} no clients for {HB_TIMEOUT}s — auto-shutdown\n")
+            except Exception:
+                pass
+            os._exit(0)
+
+
+def _instance_lock():
+    """hold an exclusive lock for the process lifetime — raceproof
+    unlike the ping probe (two simultaneous launches both passed it).
+    returns the open file (keeps the lock) or None if already held."""
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        lf = open(os.path.join(DATA, "whalewatch.lock"), "w")
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(lf.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lf
+    except Exception:
+        return None
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("WHALEWATCH_PORT", "8899"))
     for i, a in enumerate(sys.argv):
@@ -1463,16 +1504,21 @@ if __name__ == "__main__":
     # already running? don't spawn a twin that fights for ports and
     # writes data/ in another folder — hand the user a tab on the
     # live instance instead (probe shape only our server answers)
-    try:
-        with urllib.request.urlopen(
-                f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
-            if json.load(r).get("app") == "whalewatch":
-                print(f"whalewatch already running on :{port}")
-                if "--no-browser" not in sys.argv:
-                    webbrowser.open(f"http://127.0.0.1:{port}")
-                sys.exit(0)
-    except Exception:
-        pass
+    _lock = _instance_lock()
+    if _lock is None:
+        # another copy holds the lock — hand the user a tab on it
+        try:
+            with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
+                if json.load(r).get("app") == "whalewatch":
+                    print(f"whalewatch already running on :{port}")
+                    if "--no-browser" not in sys.argv:
+                        webbrowser.open(f"http://127.0.0.1:{port}")
+                    sys.exit(0)
+        except Exception:
+            pass
+        print("whalewatch already running (lock held) — exiting")
+        sys.exit(0)
     # bind first — on a foreign machine the default port may be taken,
     # and opening the browser to a dead port just shows a 404
     httpd = None
@@ -1488,6 +1534,7 @@ if __name__ == "__main__":
     print(f"whalewatch on http://127.0.0.1:{port} — data dir {DATA}")
     _whale_hist_load()
     _whale_events_load()
+    threading.Thread(target=_heartbeat_watch, daemon=True).start()
     threading.Thread(target=_whale_loop, daemon=True).start()
     # warm the chart asset list in the background — nothing user-facing
     # may ever block on the scan, but the picker wants it early
