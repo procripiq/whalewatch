@@ -1,4 +1,5 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>whales</title>
+<div id="wheq"><div class="box"><h2 id="wheq-t">equity</h2><div class="sub" id="wheq-s"></div><canvas id="wheq-cv"></canvas></div></div>
 <script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
@@ -44,6 +45,14 @@
   text-overflow:ellipsis;font-weight:600}
 .wl-label .addr-line{display:block;white-space:nowrap;font-size:12px;
   margin-top:1px}
+
+#wheq{display:none;position:fixed;inset:0;background:var(--bg);z-index:90;padding:18px;box-sizing:border-box;cursor:zoom-out}
+#wheq .box{background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  height:100%;padding:16px 18px;display:flex;flex-direction:column;box-sizing:border-box}
+#wheq h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin-bottom:4px;font-weight:600}
+#wheq .sub{font-size:11px;color:var(--dim);margin-bottom:8px}
+#wheq canvas{flex:1;min-height:0;width:100%;display:block}
+.spark{cursor:zoom-in}
 </style></head><body>
 <div class="page-head">
   <h1>Whales</h1>
@@ -433,9 +442,12 @@ async function checkLicense(){
 }
 async function submitKey(){
   $("gerr").textContent="";
-  const res=await(await fetch("/api/license",{method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({key:$("gkey").value})})).json();
+  let res;
+  try{
+    res=await(await fetch("/api/license",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({key:$("gkey").value})})).json();
+  }catch(e){ $("gerr").textContent="no connection — is the app still running?"; return; }
   if(res.error){$("gerr").textContent=res.error;return}
   $("gate").classList.remove("open");refresh();
 }
@@ -458,8 +470,11 @@ async function saveWallet(){
   const track=[...$("mtrack").querySelectorAll("input:checked")].map(c=>c.value);
   const body={action:_mode,address:$("maddr").value.trim(),
     label:$("mlabel").value.trim(),group:$("mgroup").value.trim()||"whales",track};
-  const res=await(await fetch("/api/whales",{method:"POST",
-    headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
+  let res;
+  try{
+    res=await(await fetch("/api/whales",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
+  }catch(e){ $("merr").textContent="save failed — is the app still running?"; return; }
   if(res.error){$("merr").textContent=res.error;return}
   closeModal();refresh();
 }
@@ -471,6 +486,74 @@ async function delWallet(addr,label){
   refresh();
 }
 checkLicense();refresh();setInterval(refresh,15000);
+</script>
+<script>
+let _wheqGen = 0;
+async function openWhaleEq(addr, label){
+  const gen = ++_wheqGen;
+  const ov = document.getElementById("wheq");
+  ov.style.display = "block";
+  document.getElementById("wheq-t").textContent = label + " — equity curve";
+  document.getElementById("wheq-s").textContent = "loading…";
+  try{
+    const d = await fetch("/api/whale_history?addr=" + addr).then(r=>r.json());
+    if(gen !== _wheqGen) return;             // superseded or closed mid-flight
+    const pts = d.points || [];
+    document.getElementById("wheq-s").textContent = pts.length +
+      " points · click anywhere to close";
+    const cv = document.getElementById("wheq-cv");
+    const dpr = window.devicePixelRatio||1;
+    const r = cv.getBoundingClientRect();
+    cv.width = r.width*dpr; cv.height = r.height*dpr;
+    const c = cv.getContext("2d"); c.scale(dpr,dpr);
+    if(pts.length < 2){ c.fillStyle="#888"; c.fillText("not enough history yet — builds up as the app runs", 20, 30); return; }
+    const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+    const L=64,R=12,T=10,B=22,W=r.width,H=r.height;
+    const vs = pts.map(p=>p[1]), ts = pts.map(p=>p[0]);
+    let mn=Math.min(...vs), mx=Math.max(...vs);
+    const pad=(mx-mn)*0.06||1; mn-=pad; mx+=pad;
+    const xw=(W-L-R)/(pts.length-1);
+    const X=i=>L+xw*i, Y=v=>T+(H-T-B)*(1-(v-mn)/(mx-mn));
+    c.strokeStyle=css("--border");c.fillStyle=css("--dim");c.lineWidth=1;
+    c.font="10px "+(css("--mono")||"monospace");c.textAlign="right";
+    for(let g=0;g<=4;g++){
+      const v=mn+(mx-mn)*g/4,y=Y(v);
+      c.globalAlpha=.5;c.beginPath();c.moveTo(L,y);c.lineTo(W-R,y);c.stroke();c.globalAlpha=1;
+      const fv = v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(0)+"K":"$"+v.toFixed(0);
+      c.fillText(fv,L-6,y+3);
+    }
+    // time labels
+    c.textAlign="center";
+    for(let g=0;g<=5;g++){
+      const i=Math.round((pts.length-1)*g/5);
+      const dt=new Date(ts[i]);
+      c.fillText((dt.getMonth()+1)+"/"+dt.getDate()+" "+String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0"), X(i), H-6);
+    }
+    c.beginPath();
+    vs.forEach((v,i)=>i?c.lineTo(X(i),Y(v)):c.moveTo(X(0),Y(v)));
+    c.strokeStyle=css("--green");c.lineWidth=1.6;c.stroke();
+    c.lineTo(X(vs.length-1),Y(mn));c.lineTo(X(0),Y(mn));c.closePath();
+    c.globalAlpha=.1;c.fillStyle=css("--green");c.fill();c.globalAlpha=1;
+    const fmt$2 = v => v>=1e6?"$"+(v/1e6).toFixed(2)+"M":"$"+(v/1e3).toFixed(1)+"K";
+    document.getElementById("wheq-s").textContent = pts.length + " points · latest " + fmt$2(vs[vs.length-1]) + " · click anywhere to close";
+  }catch(e){
+    document.getElementById("wheq-s").textContent = "failed: " + e;
+  }
+}
+document.getElementById("wheq").onclick = () => { _wheqGen++; document.getElementById("wheq").style.display = "none"; };
+document.addEventListener("keydown", e => { if(e.key==="Escape") document.getElementById("wheq").style.display="none"; });
+// delegate: click any sparkline -> fullscreen equity (rows carry data-a)
+document.addEventListener("click", e => {
+  const sp = e.target.closest(".spark");
+  if(!sp) return;
+  e.stopPropagation();
+  const tr = sp.closest("tr[data-a]");
+  if(!tr) return;
+  let label = tr.dataset.a.slice(0, 10);
+  const ell = tr.querySelector(".ellip");
+  if(ell && ell.textContent.trim()) label = ell.textContent.trim();
+  openWhaleEq(tr.dataset.a, label);
+}, true);
 </script>
 <script src="/static/shell.js" data-page="whales"></script>
 </body></html>

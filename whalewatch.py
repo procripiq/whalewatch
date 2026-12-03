@@ -39,6 +39,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
+VERSION = "1.0.7"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -72,7 +73,16 @@ def api_apistats():
         now = now_ms()
         r5 = sum(1 for t in _api_stats["recent"] if t > now - 300_000)
         r60 = sum(1 for t in _api_stats["recent"] if t > now - 3_600_000)
-        return {"total": _api_stats["total"], "errors": _api_stats["errors"],
+        dsz = 0
+        try:
+            for p in DATA.glob("**/*"):
+                if p.is_file():
+                    dsz += p.stat().st_size
+        except OSError:
+            pass
+        return {"version": VERSION, "data_bytes": dsz,
+                "data_dir": str(DATA),
+                "total": _api_stats["total"], "errors": _api_stats["errors"],
                 "by_target": dict(_api_stats["by_target"]),
                 "by_type": dict(sorted(_api_stats["by_type"].items(),
                                        key=lambda kv: -kv[1])[:12]),
@@ -198,14 +208,41 @@ def _bb_load():
         pass
     try:
         if BB_FILLS.exists():
+            legacy = False
+            keys = []
             with open(BB_FILLS) as f:
                 for line in f:
                     try:
-                        _bb_hashes.add(json.loads(line)["h"])
+                        h = json.loads(line)["h"]
+                        keys.append(h)
+                        if ":" not in str(h):
+                            legacy = True
                     except Exception:
                         pass
+            if legacy and keys:
+                # pre-1.0.7 rows keyed by bare tx hash — sweep fills were
+                # dropped, so this history is incomplete. seed + gap-fill
+                # rebuild it correctly; set the old file aside.
+                try:
+                    BB_FILLS.rename(BB_FILLS.with_suffix(".jsonl.v1bak"))
+                except OSError:
+                    pass
+            else:
+                _bb_hashes.update(keys)
     except OSError:
         pass
+
+def _fill_key(f, t=None):
+    """unique per-fill key: tx hash + fill id. hash alone is the transaction —
+    one sweep can fill 100+ resting orders under a single hash."""
+    t = t or f.get("time") or f.get("timestamp_ms")
+    h = f.get("hash", "")
+    tid = f.get("tid")
+    if tid is not None:
+        return f"{h}:{tid}"
+    if t and f.get("oid") is not None:
+        return f"{t}:{f['oid']}"
+    return None
 
 def _bb_record_fills(fills):
     """persist exact AF HYPE buys — dedupe by fill hash, append-only.
@@ -216,11 +253,12 @@ def _bb_record_fills(fills):
         for f in fills:
             if f.get("coin") not in ("HYPE", "@107") or f.get("side") != "B":
                 continue
-            fh = f.get("hash") or f"{f['time']}{f['oid']}"
-            if fh in _bb_hashes:
+            t = f.get("time") or f.get("timestamp_ms")
+            fh = _fill_key(f, t)
+            if not fh or fh in _bb_hashes:
                 continue
             _bb_hashes.add(fh)
-            rows.append({"t": int(f["time"]), "px": float(f["px"]),
+            rows.append({"t": int(t), "px": float(f["px"]),
                          "sz": float(f["sz"]), "h": fh})
         if rows:
             try:
@@ -347,15 +385,41 @@ def _bb_series():
            for d, v in sorted(daily.items()) if v[0] > 0 or v[1] > 0]
     return out, seed_end
 
+def _bb_rolling24():
+    """exact rolling-24h totals from live fills — independent of UTC
+    midnight, unlike the 'today' card."""
+    cut = now_ms() - 86_400_000
+    usd = hype = 0.0
+    try:
+        with open(BB_FILLS) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                if r["t"] >= cut:
+                    usd += r["sz"] * r["px"]
+                    hype += r["sz"]
+    except OSError:
+        pass
+    return round(usd, 2), round(hype, 2)
+
+
 def api_buybacks():
     series, seed_end = _bb_series()
     tot_hype = sum(r["hype"] for r in series)
     tot_usd = sum(r["usd"] for r in series)
-    today = series[-1] if series else None
-    last30 = series[-30:]
-    avg30 = sum(r["usd"] for r in last30) / max(len(last30), 1)
+    import datetime as _dt
+    today_d = _dt.datetime.utcnow().date().isoformat()
+    today = series[-1] if series and series[-1]["d"] == today_d else None
+    by_day = {r["d"]: r["usd"] for r in series}
+    d0 = _dt.datetime.utcnow().date()
+    avg30 = sum(by_day.get((d0 - _dt.timedelta(days=i)).isoformat(), 0.0)
+                for i in range(30)) / 30
+    u24, h24 = _bb_rolling24()
     return {"daily": series,
             "stats": {
+                "usd_24h": u24, "hype_24h": h24,
                 "total_hype": round(tot_hype, 2),
                 "total_usd": round(tot_usd, 2),
                 "avg_cost": round(tot_usd / tot_hype, 2) if tot_hype else 0,
@@ -468,10 +532,11 @@ def save_whales(cfg):
     lines = [f'poll_secs = {int(cfg.get("poll_secs", 60))}', ""]
     for w in cfg["wallet"]:
         trk = ", ".join(f'"{t}"' for t in w["track"])
+        san = lambda v: re.sub(r'[\r\n\\"]', "", str(v))
         lines += ["[[wallet]]",
-                  f'address = "{w["address"]}"',
-                  f'label = "{w["label"].replace(chr(34), "")}"',
-                  f'group = "{w["group"].replace(chr(34), "")}"',
+                  f'address = "{san(w["address"])}"',
+                  f'label = "{san(w["label"])}"',
+                  f'group = "{san(w["group"])}"',
                   f'track = [{trk}]', ""]
     tmp = WHALES_FILE.with_suffix(".tmp")
     tmp.write_text("\n".join(lines))
@@ -534,7 +599,7 @@ def _whale_poll_wallet(w, mids):
                 if dist is not None:
                     band = 2 if dist < 5 else 1 if dist < 10 else 0
                     bk = f"{addr}:{pos['coin']}"
-                    if band > _liq_bands.get(bk, 0):
+                    if bk in _liq_bands and band > _liq_bands.get(bk, 0):
                         ntl = abs(szi) * (mk or 0)
                         _whale_emit("liqrisk",
                                     f"{w['label']} {pos['coin']} "
@@ -736,6 +801,10 @@ def _whale_cycle():
     if any(w["address"].lower() == AF_ADDR for w in wallets):
         try:
             fills = hl_post({"type": "userFills", "user": AF_ADDR})
+            if not _fills_booted and not _fill_seen:
+                # restart-safe: never alert for fills already persisted
+                with _bb_lock:
+                    _fill_seen.update(_bb_hashes)
             _bb_record_fills(fills)
             fresh = sorted(fills, key=lambda f: f["time"])
             if len(_fill_seen) > 5000:
@@ -745,8 +814,8 @@ def _whale_cycle():
                     and f.get("side") == "B"]
             new = []
             for f in buys:
-                fh = f.get("hash", f"{f['time']}{f['oid']}")
-                if fh in _fill_seen:
+                fh = _fill_key(f)
+                if not fh or fh in _fill_seen:
                     continue
                 _fill_seen.add(fh)
                 new.append(f)
@@ -758,7 +827,7 @@ def _whale_cycle():
                 _whale_emit("fill",
                             f"AF bought {sz:,.1f} HYPE ≈ ${usd:,.0f} "
                             f"({len(new)} fills)",
-                            usd, t=new[-1]["time"])
+                            usd)
             _fills_booted = True
         except Exception as e:
             _whale_emit("err", f"af fills: {str(e)[:80]}")
@@ -802,6 +871,7 @@ def _whale_poll_now(w):
                 ws.append(row)
                 ws.sort(key=lambda r: order.get(r["address"], 999))
             _whales["ts_ms"] = now_ms()
+            _whales["events"] = list(_whale_events[-60:])
     except Exception as e:
         with _whale_lock:
             _whales["error"] = str(e)[:200]
@@ -884,6 +954,28 @@ def _whale_loop():
 def api_whales():
     with _whale_lock:
         return dict(_whales, wallets=list(_whales["wallets"]))
+
+
+def api_whale_history(addr):
+    """full persisted equity series for one wallet — the jsonl goes
+    well beyond the in-memory 1440-point cap."""
+    addr = (addr or "").lower()
+    pts = []
+    try:
+        with open(WHALE_HIST) as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                w = rec.get("w") or {}
+                if addr in w and w[addr] is not None:
+                    pts.append([rec["t"], w[addr]])
+    except OSError:
+        pass
+    if len(pts) < 2:                        # fall back to memory
+        pts = list(_whale_hist.get(addr, []))
+    return {"address": addr, "points": pts[-3000:], "ts_ms": now_ms()}
 
 
 def api_whales_update(body):
@@ -1150,6 +1242,9 @@ class H(BaseHTTPRequestHandler):
                 return self._file(STATIC / name)
             if p == "/api/whales":
                 return self._json(api_whales())
+            if p == "/api/whale_history":
+                addr = parse_qs(u.query).get("addr", [""])[0]
+                return self._json(api_whale_history(addr))
             if p == "/api/whale_profile":
                 addr = parse_qs(u.query).get("addr", [""])[0]
                 return self._json(api_whale_profile(addr))
@@ -1198,8 +1293,14 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        host = self.headers.get("Host", "")
+        if not re.match(r"^(127\.0\.0\.1|localhost)(:\d+)?$", host):
+            return self._send(403, b"forbidden", "text/plain")
+        origin = self.headers.get("Origin")
+        if origin and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
+            return self._send(403, b"forbidden", "text/plain")
         try:
-            n = int(self.headers.get("Content-Length", 0))
+            n = min(int(self.headers.get("Content-Length", 0)), 1 << 20)
             body = json.loads(self.rfile.read(n) or b"{}")
             if u.path == "/api/license":
                 key = (body.get("key") or "").strip()

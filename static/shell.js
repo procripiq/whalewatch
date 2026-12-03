@@ -39,7 +39,8 @@
     <span class="it"><span class="dot" id="sh-hype-dot"></span>
       HYPE <b class="num" id="sh-hype">—</b></span>
     <span class="it" id="sh-count" title="wallets tracked">wallets <b class="num">—</b></span>
-    <span class="it" style="margin-left:auto">data <b class="num age" id="sh-age">—</b>s</span>`;
+    <span class="it" style="margin-left:auto;cursor:pointer" id="sh-bell" title="event alerts: sound + desktop notification">♪</span>
+    <span class="it">data <b class="num age" id="sh-age">—</b>s</span>`;
   const main = document.createElement("main");
   main.className = "shell-main";
   col.append(top, main);
@@ -82,15 +83,21 @@
     const age = lastOkAt ? Math.round((Date.now() - lastOkAt) / 1000) : null;
     const ae = $("#sh-age");
     ae.textContent = age == null ? "—" : age;
+    const warnAt = (S.pollSecs || 60) * 1.5, badAt = (S.pollSecs || 60) * 3;
     ae.className = "num age" +
-      (age == null ? "" : age > 60 ? " bad" : age > 30 ? " warn" : "");
+      (age == null ? "" : age > badAt ? " bad" : age > warnAt ? " warn" : "");
   }
 
   async function poll() {
     if (document.hidden) return;
     const jobs = [
-      ["/api/state", j => { S.mid = j?.price?.mid; }],
-      ["/api/whales", j => { S.nWallets = (j?.wallets || []).length; }],
+      ["/api/state", j => { if(j && j.error) throw 0; S.mid = j?.price?.mid; }],
+      ["/api/whales", j => {
+        if(j && j.ts_ms) S.dataTs = j.ts_ms;   // when the backend last polled
+        if(j && j.poll_secs) S.pollSecs = j.poll_secs;
+        S.nWallets = (j?.wallets || []).length;
+        if(window._wwNotify) window._wwNotify(j);
+      }],
     ];
     let done = 0, ok = 0;
     await Promise.all(jobs.map(([u, apply]) =>
@@ -101,10 +108,68 @@
         .finally(() => {
           done++;
           draw();
-          if (done === jobs.length && ok === jobs.length)
-            lastOkAt = Date.now();
+          if (done === jobs.length && ok === jobs.length && S.dataTs)
+            lastOkAt = S.dataTs;               // freshness of data, not of localhost
         })));
   }
+  /* ---------- event alerts: sound + desktop notification ---------- */
+  let bellOn = localStorage.getItem("ww-alerts") === "1";
+  let lastEvT = +(localStorage.getItem("ww-alerts-seen") || 0);
+  const bell = $("#sh-bell");
+  function paintBell(){
+    bell.textContent = bellOn ? "♪" : "♪";
+    bell.style.opacity = bellOn ? "1" : ".45";
+  }
+  function beep(){
+    try{
+      const ac = beep._ac || (beep._ac = new (window.AudioContext||window.webkitAudioContext)());
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.connect(g); g.connect(ac.destination);
+      o.frequency.value = 880; g.gain.value = .06;
+      o.start(); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .25);
+      o.stop(ac.currentTime + .3);
+    }catch(_){}
+  }
+  function notify(ev){
+    const title = "whalewatch — " + ev.kind;
+    if("Notification" in window && Notification.permission === "granted"){
+      try{ new Notification(title, {body: ev.text}); }catch(_){}
+    }
+    beep();
+  }
+  function checkEvents(j){
+    if(!bellOn || !j || !j.events) return;
+    const fresh = j.events.filter(e => e.t > lastEvT && e.kind !== "err" && e.kind !== "ledger");
+    if(!fresh.length) return;
+    lastEvT = Math.max(...j.events.map(e => e.t));
+    try{ localStorage.setItem("ww-alerts-seen", String(lastEvT)); }catch(_){}
+    fresh.slice(-3).forEach(notify);
+  }
+  window._wwNotify = checkEvents;
+  bell.onclick = async () => {
+    bellOn = !bellOn;
+    try{ localStorage.setItem("ww-alerts", bellOn ? "1" : "0"); }catch(_){}
+    if(bellOn && "Notification" in window && Notification.permission === "default"){
+      try{ await Notification.requestPermission(); }catch(_){}
+    }
+    if(bellOn){
+      // don't blast the backlog — start from now
+      lastEvT = Date.now();
+      try{ localStorage.setItem("ww-alerts-seen", String(lastEvT)); }catch(_){}
+    }
+    paintBell();
+  };
+  paintBell();
+
+  /* ---------- keyboard navigation: 1-4 switch pages when not typing ---------- */
+  document.addEventListener("keydown", e => {
+    const typing = /input|textarea/i.test((document.activeElement||{}).tagName||"");
+    if(typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const pages = {"1": "/", "2": "/buybacks", "3": "/charts", "4": "/settings"};
+    if(pages[e.key] && location.pathname !== pages[e.key])
+      location.href = pages[e.key];
+  });
+
   poll();
   setInterval(poll, 10_000);
   document.addEventListener("visibilitychange",

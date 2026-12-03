@@ -26,6 +26,16 @@
 .sym-item .bd.crypto{color:var(--green)} .sym-item .bd.spot{color:var(--blue,#6aa5ff)}
 .sym-none{padding:10px;font-size:12px;color:var(--dim)}
 .sym-count{font-size:10px;color:var(--dim);padding:4px 10px;border-bottom:1px solid var(--border)}
+#sym-star{background:none;border:1px solid var(--border);border-radius:4px;color:var(--dim);
+  padding:4px 9px;font-size:14px;cursor:pointer;line-height:1}
+#sym-star.fav{color:var(--amber);border-color:var(--amber)}
+#sym-star:hover{color:var(--txt)}
+.fav-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fav-chip{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+  color:var(--txt);font-size:11px;padding:3px 10px;cursor:pointer;display:flex;gap:6px;align-items:center}
+.fav-chip:hover{border-color:var(--dim)}
+.fav-chip .x{color:var(--dim);font-size:12px;margin-left:2px}
+.fav-chip .x:hover{color:#e5484d}
 .ch-stats{display:flex;gap:16px;font-size:12px;color:var(--dim);flex-wrap:wrap}
 .ch-stats b{color:var(--txt);font-variant-numeric:tabular-nums}
 .ch-main{flex:1;min-height:0;background:var(--panel);border:1px solid var(--border);
@@ -33,6 +43,13 @@
 .ch-main h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
   color:var(--dim);margin-bottom:6px;font-weight:600}
 #ch-cv{flex:1;min-height:0;width:100%;display:block}
+.ch-grid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px}
+.ch-grid .cell{background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  padding:8px 10px;display:flex;flex-direction:column;min-height:0;cursor:pointer}
+.ch-grid .cell:hover{border-color:var(--dim)}
+.ch-grid .cell h3{font-size:11px;color:var(--dim);margin:0 0 4px;font-weight:600}
+.ch-grid .cell h3 b{color:var(--txt)}
+.ch-grid .cell canvas{flex:1;min-height:0;width:100%;display:block}
 .ch-tip{position:fixed;pointer-events:none;background:var(--panel2);
   border:1px solid var(--border);border-radius:4px;padding:5px 9px;font-size:11px;
   display:none;z-index:50;white-space:pre;font-variant-numeric:tabular-nums}
@@ -52,27 +69,61 @@
       <input id="sym-in" placeholder="search assets…  (try gold, apple, sp500)" style="width:230px" autocomplete="off" spellcheck="false">
       <div class="sym-drop" id="sym-drop"></div>
     </div>
+    <button id="sym-star" title="save as favorite">☆</button>
     <div class="seg" id="seg-int">
       <button data-i="15m">15m</button><button data-i="1h" class="on">1h</button><button data-i="4h">4h</button><button data-i="1d">1D</button>
     </div>
     <div class="seg" id="seg-rng">
       <button data-h="24">1D</button><button data-h="168" class="on">1W</button><button data-h="720">1M</button><button data-h="4320">6M</button>
     </div>
+    <button id="ch-csv" title="download candles as CSV" style="background:var(--panel);border:1px solid var(--border);color:var(--dim);border-radius:4px;padding:5px 10px;font-size:11px;cursor:pointer;font-family:inherit">⬇ csv</button>
+    <button id="ch-grid" title="2×2 favorites grid" style="background:var(--panel);border:1px solid var(--border);color:var(--dim);border-radius:4px;padding:5px 10px;font-size:11px;cursor:pointer;font-family:inherit">⊞ grid</button>
     <span class="dim" style="font-size:11px" id="ch-meta"></span>
   </div>
+  <div class="fav-row" id="fav-row"></div>
   <div class="ch-stats" id="ch-stats"></div>
   <div class="ch-main">
     <h2 id="ch-title">HYPE · 1h</h2>
     <canvas id="ch-cv"></canvas>
   </div>
+  <div class="ch-grid" id="ch-gridview" style="display:none"></div>
 </div>
 <div class="ch-tip" id="tip"></div>
 <div id="offline"><div class="box"><h3>whalewatch isn't responding</h3>
 <p class="dim" style="font-size:13px;margin:0">Relaunch Whalewatch — this page reconnects by itself.</p></div></div>
 <script>
 const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let COIN = localStorage.getItem("ww-ch-coin") || "HYPE";
-let INTV = "1h", HOURS = 168, CANDLES = null, META = {};
+let INTV = localStorage.getItem("ww-ch-int") || "1h";
+let HOURS = +(localStorage.getItem("ww-ch-hours") || 168);
+let CANDLES = null, META = {};
+let FAVS = [];
+try{ FAVS = JSON.parse(localStorage.getItem("ww-ch-favs") || "[]"); }catch(e){ FAVS = []; }
+function saveFavs(){ try{ localStorage.setItem("ww-ch-favs", JSON.stringify(FAVS)); }catch(e){} }
+function paintStar(){
+  $("sym-star").classList.toggle("fav", FAVS.includes(COIN));
+  $("sym-star").textContent = FAVS.includes(COIN) ? "★" : "☆";
+}
+function renderFavs(){
+  const row = $("fav-row");
+  row.innerHTML = FAVS.length
+    ? '<span class="dim" style="font-size:11px">favorites:</span>' + FAVS.map(c =>
+      `<span class="fav-chip" data-c="${esc(c)}">${esc(c)}<span class="x" data-x="${esc(c)}">×</span></span>`).join("")
+    : "";
+  row.querySelectorAll(".fav-chip").forEach(el => {
+    el.onclick = e => {
+      const x = e.target.dataset.x;
+      if(x){ FAVS = FAVS.filter(f => f !== x); saveFavs(); renderFavs(); paintStar(); return; }
+      pick(el.dataset.c);
+    };
+  });
+}
+$("sym-star").onclick = () => {
+  if(FAVS.includes(COIN)) FAVS = FAVS.filter(f => f !== COIN);
+  else { FAVS.push(COIN); if(FAVS.length > 14) FAVS.shift(); }
+  saveFavs(); renderFavs(); paintStar();
+};
 
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
 function fmtP(v){
@@ -127,8 +178,8 @@ function renderDrop(){
     drop.innerHTML = '<div class="sym-none">no matches — try a ticker like TSLA, GOLD, SP500, BTC</div>';
   } else {
     drop.innerHTML = `<div class="sym-count">${matches.length} match${matches.length>1?"es":""} — ↑↓ pick · enter select</div>` +
-      matches.map((a,i)=>`<div class="sym-item${i===selIdx?" sel":""}" data-coin="${a.coin}">
-        <span class="nm">${a.coin}</span><span class="bd ${a.kind}">${a.kind}</span></div>`).join("");
+      matches.map((a,i)=>`<div class="sym-item${i===selIdx?" sel":""}" data-coin="${esc(a.coin)}">
+        <span class="nm">${esc(a.coin)}</span><span class="bd ${esc(a.kind)}">${esc(a.kind)}</span></div>`).join("");
     drop.querySelectorAll(".sym-item").forEach(el=>{
       el.onmousedown = e => { e.preventDefault(); pick(el.dataset.coin); };
     });
@@ -138,6 +189,7 @@ function renderDrop(){
 function pick(coin){
   COIN = coin;
   $("sym-in").value = coin;
+  paintStar();
   try{localStorage.setItem("ww-ch-coin",coin)}catch(_){}
   closeDrop();
   load();
@@ -181,7 +233,7 @@ function draw(){
     const dt=new Date(cs[i].t);
     const lbl=(INTV==="1d")
       ? dt.toLocaleString(undefined,{month:"short"})+" "+dt.getDate()
-      : (dt.getMonth()+1)+"/"+dt.getDate()+" "+String(dt.getHours()).padStart(2,"0")+":00";
+      : (dt.getMonth()+1)+"/"+dt.getDate()+" "+String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0");
     c.fillText(lbl,x(i),H-4);
   }
   // candles
@@ -198,6 +250,7 @@ function draw(){
     c.fillRect(x(i)-bw/2,yv(k.v),bw,T+priceH+gap+volH-yv(k.v));
     c.globalAlpha=1;
   });
+  window._geo = {cs, L, R, T, priceH, lo, hi, xw, W, H};
   // last price line
   const last=cs[cs.length-1];
   if(last){
@@ -237,7 +290,8 @@ async function load(){
   try{
     const d=await fetch(`/api/candles?coin=${encodeURIComponent(COIN)}&interval=${INTV}&hours=${HOURS}`)
       .then(r=>r.json());
-    if(d.error){$("ch-meta").textContent=d.error;$("ch-stats").innerHTML='<span style="color:#e5484d">no data — '+d.error+'</span>';CANDLES=[];draw();return}
+    $("offline").style.display="none";
+    if(d.error){$("ch-meta").textContent=d.error;$("ch-stats").innerHTML='<span style="color:#e5484d">no data — '+esc(d.error)+'</span>';CANDLES=[];draw();return}
     CANDLES=d.candles;
     const n=CANDLES.length;
     if(n){
@@ -251,7 +305,10 @@ async function load(){
         `<span>high <b>$${fmtP(hi)}</b></span>`+
         `<span>low <b>$${fmtP(lo)}</b></span>`+
         `<span>vol <b>${fmtV(vol)} ${COIN.includes(":")?COIN.split(":")[1]:COIN}</b></span>`+
-        `<span class="dim">${n} candles${META[COIN]?" · "+META[COIN]:""}</span>`;
+        `<span class="dim">${n} candles${META[COIN]?" · "+esc(META[COIN]):""}</span>`;
+      const spanH = (last.t - first.t) / 3.6e6;
+      if(spanH < HOURS * 0.8)
+        $("ch-stats").innerHTML += `<span class="dim" style="color:var(--amber)">range capped at ~${Math.round(spanH/24)}d for ${INTV}</span>`;
       $("ch-meta").textContent="";
     }
     $("offline").style.display="none";
@@ -292,18 +349,161 @@ $("sym-in").addEventListener("keydown", e=>{
 document.addEventListener("click", e=>{
   if(!e.target.closest(".sym-wrap")) closeDrop();
 });
-$("seg-int").querySelectorAll("button").forEach(b=>b.onclick=()=>{
-  $("seg-int").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
-  b.classList.add("on");INTV=b.dataset.i;load();
+$("seg-int").querySelectorAll("button").forEach(b=>{
+  b.classList.toggle("on", b.dataset.i === INTV);
+  b.onclick=()=>{
+    $("seg-int").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");INTV=b.dataset.i;
+    try{localStorage.setItem("ww-ch-int",INTV)}catch(_){}
+    refresh();
+  };
 });
-$("seg-rng").querySelectorAll("button").forEach(b=>b.onclick=()=>{
-  $("seg-rng").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
-  b.classList.add("on");HOURS=+b.dataset.h;load();
+$("seg-rng").querySelectorAll("button").forEach(b=>{
+  b.classList.toggle("on", +b.dataset.h === HOURS);
+  b.onclick=()=>{
+    $("seg-rng").querySelectorAll("button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");HOURS=+b.dataset.h;
+    try{localStorage.setItem("ww-ch-hours",HOURS)}catch(_){}
+    refresh();
+  };
 });
-window.addEventListener("resize",()=>draw());
-loadAssets().then(load);
-hoverTip();
-setInterval(load,60000);
+function refresh(){ load(); if(gridOn) drawGrid(); }
+window.addEventListener("resize",()=>{ draw(); if(gridOn) drawGrid(); });
+
+/* ---------- crosshair ---------- */
+const _draw = () => draw();
+const cv0 = $("ch-cv");
+let _chPending = null, _chRaf = false;
+cv0.addEventListener("mousemove", e => {
+  _chPending = e;
+  if(_chRaf) return;                        // throttle to frame rate
+  _chRaf = true;
+  requestAnimationFrame(() => { _chRaf = false; if(_chPending) crosshair(_chPending); });
+});
+function crosshair(e){
+  const GEO = window._geo;
+  if(!GEO || !CANDLES || !CANDLES.length) return;
+  const cv = $("ch-cv");
+  const r = cv.getBoundingClientRect();
+  const {cs, L, R, T, priceH, lo, hi, xw} = GEO;
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  // hit-test FIRST — no redraw work for the volume pane / margins
+  if(mx < L || mx > r.width - R || my < 0 || my > T + priceH){
+    if(GEO.cross){ GEO.cross = false; _draw(); }
+    return;
+  }
+  _draw();
+  // draw() leaves the context dpr-scaled already — do NOT scale again
+  const c = cv.getContext("2d");
+  GEO.cross = true;
+  const i = Math.max(0, Math.min(cs.length - 1, Math.floor((mx - L) / xw)));
+  const k = cs[i];
+  const cx = L + xw * (i + 0.5);
+  const py = lo + (hi - lo) * (1 - (my - T) / priceH);
+  c.strokeStyle = css("--dim"); c.lineWidth = 1; c.setLineDash([3,3]);
+  c.globalAlpha = .7;
+  c.beginPath(); c.moveTo(cx, T); c.lineTo(cx, T + priceH); c.stroke();
+  c.beginPath(); c.moveTo(L, my); c.lineTo(r.width - R, my); c.stroke();
+  c.setLineDash([]); c.globalAlpha = 1;
+  // readout box
+  const dt = new Date(k.t);
+  const txt = `${dt.toLocaleString()}  o ${fmtP(k.o)}  h ${fmtP(k.h)}  l ${fmtP(k.l)}  c ${fmtP(k.c)}  vol ${fmtV(k.v)}`;
+  c.font = "11px " + (css("--mono") || "monospace");
+  const tw = c.measureText(txt).width + 16;
+  const bx = Math.min(Math.max(L, mx - tw / 2), r.width - R - tw);
+  c.fillStyle = css("--panel2") || "#222";
+  c.globalAlpha = .92; c.fillRect(bx, T + 4, tw, 18); c.globalAlpha = 1;
+  c.strokeStyle = css("--border"); c.strokeRect(bx, T + 4, tw, 18);
+  c.fillStyle = css("--txt") || "#eee"; c.textAlign = "left";
+  c.fillText(txt, bx + 8, T + 17);
+  // price label at right edge of horizontal line
+  c.fillStyle = css("--amber");
+  c.textAlign = "right";
+  c.fillText(fmtP(py), r.width - R - 2, my - 3);
+}
+cv0.addEventListener("mouseleave", () => { if(window._geo){ if(window._geo.cross){ window._geo.cross=false; } _draw(); } });
+
+/* ---------- csv export ---------- */
+$("ch-csv").onclick = () => {
+  if(!CANDLES || !CANDLES.length) return;
+  const rows = [["time","open","high","low","close","volume","trades"]]
+    .concat(CANDLES.map(k => [new Date(k.t).toISOString(), k.o, k.h, k.l, k.c, k.v, k.n]));
+  const blob = new Blob([rows.map(r => r.join(",")).join("\n")], {type: "text/csv"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${COIN.replace(":","-")}_${INTV}_${HOURS}h.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* ---------- favorites grid view ---------- */
+let gridOn = false, _gridGen = 0;
+async function drawGrid(){
+  const gen = ++_gridGen;
+  const gv = $("ch-gridview");
+  const intv = INTV, hours = HOURS;        // capture — settings may change mid-pass
+  const favs4 = FAVS.slice(0, 4);
+  if(!favs4.length){
+    gv.innerHTML = '<div class="dim" style="padding:30px;font-size:13px">no favorites yet — star some assets first</div>';
+    return;
+  }
+  gv.innerHTML = favs4.map(c => `<div class="cell" data-c="${esc(c)}"><h3><b>${esc(c)}</b> · ${intv} <span class="gs" data-s="${esc(c)}"></span></h3><canvas data-cv="${esc(c)}"></canvas></div>`).join("");
+  gv.querySelectorAll(".cell").forEach(el => {
+    el.onclick = () => { toggleGrid(false); pick(el.dataset.c); };
+  });
+  for(const coin of favs4){
+    if(gen !== _gridGen) return;           // superseded or closed mid-pass
+    try{
+      const d = await fetch(`/api/candles?coin=${encodeURIComponent(coin)}&interval=${intv}&hours=${hours}`).then(r=>r.json());
+      const cv = gv.querySelector(`canvas[data-cv="${coin}"]`);
+      if(!cv || !d.candles || !d.candles.length) continue;
+      const cs = d.candles;
+      const last = cs[cs.length-1], first = cs[0];
+      const chg = (last.c/first.o-1)*100;
+      const lbl = gv.querySelector(`[data-s="${coin}"]`);
+      if(lbl) lbl.innerHTML = ` · <b style="color:${chg>=0?"var(--green)":"#e5484d"}">${chg>=0?"+":""}${chg.toFixed(1)}%</b>`;
+      const dpr = window.devicePixelRatio || 1;
+      const r = cv.getBoundingClientRect();
+      if(r.width < 10) continue;
+      cv.width = r.width*dpr; cv.height = r.height*dpr;
+      const c = cv.getContext("2d"); c.scale(dpr,dpr);
+      let lo=Infinity, hi=-Infinity;
+      cs.forEach(k=>{lo=Math.min(lo,k.l);hi=Math.max(hi,k.h)});
+      const pad=(hi-lo)*0.06||1e-9; hi+=pad; lo-=pad;
+      const L=4,R=4,T=4,B=4;
+      const xw=(r.width-L-R)/cs.length;
+      const yp=v=>T+(r.height-T-B)*(1-(v-lo)/(hi-lo));
+      const bw=Math.max(1,xw*0.65);
+      cs.forEach((k,i)=>{
+        const up=k.c>=k.o;
+        c.strokeStyle=c.fillStyle=up?css("--green"):"#e5484d";
+        c.lineWidth=1;
+        const x=L+xw*(i+0.5);
+        c.beginPath();c.moveTo(x,yp(k.h));c.lineTo(x,yp(k.l));c.stroke();
+        const y1=yp(Math.max(k.o,k.c)),y2=yp(Math.min(k.o,k.c));
+        c.globalAlpha=.85;c.fillRect(x-bw/2,y1,bw,Math.max(1,y2-y1));c.globalAlpha=1;
+      });
+    }catch(e){}
+  }
+}
+function toggleGrid(force){
+  gridOn = force != null ? force : !gridOn;
+  $("ch-gridview").style.display = gridOn ? "grid" : "none";
+  document.querySelector(".ch-main").style.display = gridOn ? "none" : "flex";
+  $("ch-grid").style.borderColor = gridOn ? "var(--green)" : "";
+  $("ch-grid").style.color = gridOn ? "var(--green)" : "";
+  if(gridOn) drawGrid(); else draw();
+}
+$("ch-grid").onclick = () => toggleGrid();
+
+/* ---------- keyboard: / focuses search, digits switch pages ---------- */
+document.addEventListener("keydown", e => {
+  const typing = /input|textarea/i.test(document.activeElement.tagName);
+  if(e.key === "/" && !typing){ e.preventDefault(); $("sym-in").focus(); }
+});
+
+paintStar(); renderFavs(); loadAssets().then(load);
+setInterval(refresh,60000);
 </script>
 <script src="/static/shell.js" data-page="charts"></script>
 </body></html>

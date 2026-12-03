@@ -6,7 +6,7 @@
 <style>
 .shell-main{display:flex;flex-direction:column}
 .bb-wrap{padding:10px 10px 14px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;box-sizing:border-box;overflow:hidden}
-.bb-cards{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.bb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 @media(max-width:1300px){.bb-cards{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:760px){.bb-cards{grid-template-columns:repeat(2,1fr)}}
 .bb-card{background:var(--panel);border:1px solid var(--border);border-radius:6px;
@@ -30,7 +30,7 @@
 .bb-note{color:var(--dim);font-size:11px;padding:0 2px}
 .bb-tip{position:fixed;pointer-events:none;background:var(--panel2);
   border:1px solid var(--border);border-radius:4px;padding:5px 9px;font-size:11px;
-  display:none;z-index:50;white-space:pre;font-variant-numeric:tabular-nums}
+  display:none;z-index:100;white-space:pre;font-variant-numeric:tabular-nums}
 #offline{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
   align-items:center;justify-content:center;z-index:99}
 #offline .box{background:var(--panel);border:1px solid var(--border);
@@ -42,7 +42,12 @@
 #fs h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;
   color:var(--dim);margin-bottom:4px;font-weight:600}
 #fs .sub{font-size:11px;color:var(--dim);margin-bottom:8px}
-#fs canvas{flex:1;min-height:0;width:100%;display:block}
+#fs canvas{flex:1;min-height:0;width:100%;display:block;cursor:grab}
+#fs canvas.panning{cursor:grabbing}
+.fs-ctl{position:absolute;top:14px;right:26px;display:flex;gap:6px;align-items:center}
+.fs-ctl button{background:var(--panel2);border:1px solid var(--border);color:var(--dim);
+  border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit}
+.fs-ctl button:hover{color:var(--txt)}
 .bb-chart .zoom{position:absolute;top:8px;right:10px;color:var(--dim);font-size:13px;
   opacity:0;transition:opacity .15s}
 .bb-chart:hover .zoom{opacity:.8}
@@ -51,6 +56,7 @@
   <h1>Buybacks</h1>
   <div class="stats dim" style="font-size:12px" id="hdrsub">assistance fund · HYPE spot</div>
   <div class="grow"></div>
+  <button id="bb-csv" title="download daily series as CSV" style="background:var(--panel);border:1px solid var(--border);color:var(--dim);border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit;margin-right:8px">⬇ csv</button>
   <span class="dim" style="font-size:12px" id="coverage"></span>
 </div>
 <div class="bb-wrap">
@@ -59,6 +65,7 @@
     <div class="bb-card"><div class="k">hype accumulated</div><div class="v" id="c-hype">—</div><div class="s" id="c-hype-s"></div></div>
     <div class="bb-card"><div class="k">avg purchase cost</div><div class="v a" id="c-avg">—</div><div class="s" id="c-avg-s"></div></div>
     <div class="bb-card"><div class="k">today</div><div class="v" id="c-today">—</div><div class="s" id="c-today-s"></div></div>
+    <div class="bb-card"><div class="k">rolling 24h</div><div class="v g" id="c-24h">—</div><div class="s" id="c-24h-s"></div></div>
     <div class="bb-card"><div class="k">% of max supply</div><div class="v" id="c-supply">—</div><div class="s">of 1.00B HYPE</div></div>
     <div class="bb-card"><div class="k">30d daily avg</div><div class="v" id="c-30d">—</div><div class="s" id="c-30d-s"></div></div>
   </div>
@@ -71,7 +78,9 @@
   <div class="bb-note" id="method"></div>
 </div>
 <div class="bb-tip" id="tip"></div>
-<div id="fs"><div class="fs-box"><h2 id="fs-t"></h2><div class="sub" id="fs-s"></div><canvas id="fs-cv"></canvas></div></div>
+<div id="fs"><div class="fs-box"><h2 id="fs-t"></h2><div class="sub" id="fs-s"></div><canvas id="fs-cv"></canvas>
+<div class="fs-ctl"><button id="fs-zi">+ zoom in</button><button id="fs-zo">− zoom out</button><button id="fs-zr">reset</button><span class="dim" style="font-size:11px;margin-left:8px">wheel = zoom · drag = pan · dblclick = reset</span></div>
+</div></div>
 <div id="offline"><div class="box"><h3>whalewatch isn't responding</h3>
 <p class="dim" style="font-size:13px;margin:0">Relaunch Whalewatch — this page reconnects by itself.</p></div></div>
 <script>
@@ -79,7 +88,13 @@ const $ = id => document.getElementById(id);
 const fmt$ = (v, d=0) => "$" + (Math.abs(v) >= 1e9 ? (v/1e9).toFixed(2)+"B" : Math.abs(v) >= 1e6 ? (v/1e6).toFixed(2)+"M" : v.toLocaleString(undefined,{maximumFractionDigits:d}));
 const fmtH = v => Math.abs(v) >= 1e6 ? (v/1e6).toFixed(2)+"M" : Math.abs(v) >= 1e3 ? (v/1e3).toFixed(1)+"K" : v.toFixed(0);
 const fmtD = d => d.slice(2).replace(/-/g,"/");
-let DATA = null;
+/* view range shared by draw + hover: null = full series */
+const VR = {i0: null, i1: null};
+function vrange(n){
+  const i0 = VR.i0 == null ? 0 : VR.i0, i1 = VR.i1 == null ? n - 1 : VR.i1;
+  return [Math.max(0, i0), Math.min(n - 1, i1)];
+}
+let DATA = null, DATAN = 0;
 
 /* ---------- tiny canvas chart kit ---------- */
 function setup(cv) {
@@ -119,15 +134,17 @@ function xlabels(c, W, H, fr, days) {
   for (let i = 0; i < n; i += step) {
     const x = fr.L + (W - fr.L - fr.R) * (i / Math.max(n - 1, 1));
     const dt = new Date(days[i] + "T00:00:00Z");
-    c.fillText(dt.toLocaleString(undefined,{month:"short"}) + " '" + String(dt.getFullYear()).slice(2), x, H - 6);
+    c.fillText(dt.toLocaleString(undefined,{month:"short",timeZone:"UTC"}) + " '" + String(dt.getFullYear()).slice(2), x, H - 6);
   }
 }
-function hover(cv, days, fr, W, H, lines) {
+function hover(cv, days, fr, W, H, lines, bars) {
   cv.onmousemove = e => {
     const r = cv.getBoundingClientRect();
     const mx = e.clientX - r.left;
     const n = days.length;
-    const i = Math.round((mx - fr.L) / (W - fr.L - fr.R) * (n - 1));
+    const i = bars
+      ? Math.floor((mx - fr.L) / (W - fr.L - fr.R) * n)
+      : Math.round((mx - fr.L) / (W - fr.L - fr.R) * (n - 1));
     if (i < 0 || i >= n) { $("tip").style.display = "none"; return; }
     const tip = $("tip");
     tip.textContent = lines.map(([lbl, arr, f]) => lbl + ": " + f(arr[i])).join("\n") + "\n" + days[i];
@@ -139,7 +156,9 @@ function hover(cv, days, fr, W, H, lines) {
 }
 
 /* ---------- chart renderers ---------- */
-function drawArea(cv, days, vals, color, lblfmt) {
+function drawArea(cv, days0, vals0, color, lblfmt) {
+  const [i0, i1] = vrange(days0.length);
+  const days = days0.slice(i0, i1 + 1), vals = vals0.slice(i0, i1 + 1);
   const [c, W, H] = setup(cv);
   const fr = frame(c, W, H, Math.max(...vals), lblfmt);
   const n = vals.length, xw = W - fr.L - fr.R;
@@ -152,7 +171,9 @@ function drawArea(cv, days, vals, color, lblfmt) {
   xlabels(c, W, H, fr, days);
   hover(cv, days, fr, W, H, [["total", vals, v => fmtH(v) + " HYPE"]]);
 }
-function drawBars(cv, days, vals, ma, color, lblfmt, unit) {
+function drawBars(cv, days0, vals0, ma0, color, lblfmt, unit) {
+  const [i0, i1] = vrange(days0.length);
+  const days = days0.slice(i0, i1 + 1), vals = vals0.slice(i0, i1 + 1), ma = ma0.slice(i0, i1 + 1);
   const [c, W, H] = setup(cv);
   const fr = frame(c, W, H, Math.max(...vals, ...ma.filter(v=>v)), lblfmt);
   const n = vals.length, xw = W - fr.L - fr.R;
@@ -174,9 +195,11 @@ function drawBars(cv, days, vals, ma, color, lblfmt, unit) {
   });
   c.strokeStyle = css("--amber"); c.lineWidth = 1.4; c.stroke();
   xlabels(c, W, H, fr, days);
-  hover(cv, days, fr, W, H, [["day", vals, v => lblfmt(v) + unit], ["30d avg", ma, v => v ? lblfmt(v) + unit : "—"]]);
+  hover(cv, days, fr, W, H, [["day", vals, v => lblfmt(v) + unit], ["30d avg", ma, v => v ? lblfmt(v) + unit : "—"]], true);
 }
-function drawPrice(cv, days, daily, cum) {
+function drawPrice(cv, days0, daily0, cum0) {
+  const [i0, i1] = vrange(days0.length);
+  const days = days0.slice(i0, i1 + 1), daily = daily0.slice(i0, i1 + 1), cum = cum0.slice(i0, i1 + 1);
   const [c, W, H] = setup(cv);
   const mx = Math.max(...daily.filter(v => v), 1);
   const fr = frame(c, W, H, mx, v => "$" + v.toFixed(0));
@@ -206,7 +229,13 @@ function drawPrice(cv, days, daily, cum) {
 /* ---------- data ---------- */
 function render(d) {
   const st = d.stats, S = d.daily;
+  const savV0 = VR.i0, savV1 = VR.i1;      // fullscreen zoom must never
+  VR.i0 = null; VR.i1 = null;              // crop the small charts
+  try { renderBody(d, st, S); } finally { VR.i0 = savV0; VR.i1 = savV1; }
+}
+function renderBody(d, st, S) {
   const days = S.map(r => r.d);
+  DATAN = days.length;
   const hype = S.map(r => r.hype), usd = S.map(r => r.usd);
   // cumulative series
   let ch = 0, cu = 0;
@@ -225,7 +254,9 @@ function render(d) {
   $("c-hype").textContent = fmtH(st.total_hype);
   $("c-avg").textContent = "$" + st.avg_cost.toFixed(2);
   $("c-today").textContent = fmt$(st.today_usd);
-  $("c-today-s").textContent = fmtH(st.today_hype) + " HYPE";
+  $("c-today-s").textContent = fmtH(st.today_hype) + " HYPE · since 00:00 UTC";
+  $("c-24h").textContent = fmt$(st.usd_24h || 0);
+  $("c-24h-s").textContent = fmtH(st.hype_24h || 0) + " HYPE · last 24 hours";
   $("c-supply").textContent = st.pct_supply.toFixed(2) + "%";
   $("c-30d").textContent = fmt$(st.avg30_usd);
   const hypeNow = S.length ? hype[hype.length-1] : 0;
@@ -256,19 +287,69 @@ function render(d) {
 }
 
 let CHARTS = null, fsKey = null;
+function fsRedraw(){ if(fsKey && CHARTS) CHARTS[fsKey].fn($("fs-cv")); }
+function zoomFs(factor, centerFrac){
+  const n = DATAN || 0;
+  if(!n) return;
+  const [i0, i1] = vrange(n);
+  const span = i1 - i0;
+  if(factor > 1 && span <= 4) return;          // max zoom-in
+  const c = centerFrac == null ? (i0 + i1) / 2 : i0 + span * centerFrac;
+  let ns = Math.min(n - 1, Math.max(4, Math.round(span * factor)));
+  let ni0 = Math.round(c - ns / 2);
+  ni0 = Math.max(0, Math.min(n - 1 - ns, ni0));
+  VR.i0 = ni0; VR.i1 = ni0 + ns;
+  if(ns >= n - 1){ VR.i0 = null; VR.i1 = null; }
+  fsRedraw();
+}
 function openFs(key) {
   if (!CHARTS || !CHARTS[key]) return;
+  VR.i0 = null; VR.i1 = null;
   fsKey = key;
   $("fs-t").textContent = CHARTS[key].t;
   $("fs-s").innerHTML = CHARTS[key].s();
   $("fs").style.display = "block";
   requestAnimationFrame(() => CHARTS[key].fn($("fs-cv")));
 }
-function closeFs() { $("fs").style.display = "none"; fsKey = null; }
+function closeFs() { $("fs").style.display = "none"; fsKey = null; VR.i0 = null; VR.i1 = null; if(DATA) render(DATA); }
 [["ch-acc","acc"],["ch-usd","usd"],["ch-px","px"],["ch-hype","hype"]].forEach(([cid, key]) => {
   $(cid).closest(".bb-chart").addEventListener("click", () => openFs(key));
 });
-$("fs").addEventListener("click", closeFs);
+$("fs").addEventListener("click", e => { if(e.target.id === "fs" || e.target.closest(".fs-box") == null) closeFs(); });
+$("fs-cv").addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = e.target.getBoundingClientRect();
+  const frac = (e.clientX - r.left - 52) / (r.width - 60);
+  zoomFs(e.deltaY > 0 ? 1.35 : 0.74, Math.max(0, Math.min(1, frac)));
+}, {passive: false});
+(function(){
+  let drag = null;
+  const cv = () => $("fs-cv");
+  document.addEventListener("mousedown", e => {
+    if(fsKey && e.target === cv()){
+      drag = {x: e.clientX, i0: VR.i0, i1: VR.i1};
+      cv().classList.add("panning");
+    }
+  });
+  document.addEventListener("mousemove", e => {
+    if(!drag || !fsKey) return;
+    const n = DATAN || 0;
+    const [i0, i1] = vrange(n);
+    const span = i1 - i0;
+    const r = cv().getBoundingClientRect();
+    const perPx = span / Math.max(1, r.width - 60);
+    let shift = Math.round((drag.x - e.clientX) * perPx);
+    if(drag.i0 == null){ /* full view — nothing to pan */ return; }
+    let ni0 = Math.max(0, Math.min(n - 1 - span, (drag.i0) + shift));
+    VR.i0 = ni0; VR.i1 = ni0 + span;
+    fsRedraw();
+  });
+  document.addEventListener("mouseup", () => { drag = null; cv().classList.remove("panning"); });
+})();
+$("fs-cv").addEventListener("dblclick", () => { VR.i0 = null; VR.i1 = null; fsRedraw(); });
+$("fs-zi").onclick = e => { e.stopPropagation(); zoomFs(0.6); };
+$("fs-zo").onclick = e => { e.stopPropagation(); zoomFs(1.6); };
+$("fs-zr").onclick = e => { e.stopPropagation(); VR.i0 = null; VR.i1 = null; fsRedraw(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeFs(); });
 
 async function poll() {
@@ -285,6 +366,17 @@ async function poll() {
     $("offline").style.display = "flex";
   }
 }
+$("bb-csv").onclick = () => {
+  if(!DATA) return;
+  const rows = [["date","hype","usd","fills"]]
+    .concat(DATA.daily.map(r => [r.d, r.hype, r.usd, r.fills]));
+  const blob = new Blob([rows.map(r => r.join(",")).join("\n")], {type: "text/csv"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "hype_buybacks_daily.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
 poll();
 setInterval(poll, 30000);
 window.addEventListener("resize", () => {
