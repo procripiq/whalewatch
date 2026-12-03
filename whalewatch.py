@@ -39,7 +39,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
-VERSION = "1.0.7"
+VERSION = "1.0.8"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -973,7 +973,26 @@ def _whale_hist_load():
         pass
 
 
+def _whale_seed_skeleton():
+    """instant skeleton rows from config so the table is populated the
+    moment the page loads — real data replaces them on the first poll."""
+    try:
+        cfg = load_whales()
+        rows = [{"address": w["address"].lower(), "label": w["label"],
+                 "group": w["group"], "track": w["track"], "error": None,
+                 "pending": True, "hist": [], "total_usd": None}
+                for w in cfg["wallet"]]
+        with _whale_lock:
+            if not _whales["wallets"]:
+                _whales["wallets"] = rows
+                _whales["ts_ms"] = now_ms()
+                _whales["poll_secs"] = int(cfg.get("poll_secs", 60))
+    except Exception:
+        pass
+
+
 def _whale_loop():
+    _whale_seed_skeleton()
     time.sleep(7)                       # let report/bots bursts settle first
     while True:
         try:
@@ -1312,6 +1331,8 @@ class H(BaseHTTPRequestHandler):
                 return self._file(STATIC / "charts.html")
             if p in ("/settings", "/settings.html"):
                 return self._file(STATIC / "settings.html")
+            if p in ("/help", "/help.html"):
+                return self._file(STATIC / "help.html")
             if p == "/api/state":
                 return self._json(api_state())
             if p == "/api/ping":

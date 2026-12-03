@@ -1,0 +1,115 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>help</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.hp-wrap{padding:10px 10px 24px;max-width:860px;display:flex;flex-direction:column;gap:10px}
+.hp-panel{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:14px 16px}
+.hp-panel h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin-bottom:8px;font-weight:600}
+.hp-panel h3{font-size:13px;color:var(--txt);margin:10px 0 4px;font-weight:600}
+.hp-panel p,.hp-panel li{font-size:12px;color:var(--dim);line-height:1.6}
+.hp-panel ul{margin:4px 0 4px 18px;padding:0}
+.hp-panel b{color:var(--txt)}
+.hp-panel code{background:var(--panel2);border-radius:3px;padding:1px 5px;font-size:11px;color:var(--txt)}
+.hp-kbd{background:var(--panel2);border:1px solid var(--border);border-radius:3px;padding:0 5px;font-size:11px;color:var(--txt)}
+.hp-toc{display:flex;gap:6px;flex-wrap:wrap}
+.hp-toc a{background:var(--panel2);border:1px solid var(--border);color:var(--dim);border-radius:4px;padding:6px 12px;font-size:12px;text-decoration:none}
+.hp-toc a:hover{color:var(--txt);border-color:var(--dim)}
+</style></head><body>
+<div class="hp-wrap">
+  <div class="hp-panel">
+    <h2>whalewatch — help</h2>
+    <p>whalewatch watches big Hyperliquid wallets, tracks the HYPE buyback program, and charts every market on the exchange — all in one app that runs entirely on your computer. It is <b>read-only</b>: it only reads public blockchain data. It never asks for keys, never moves money, and sends nothing anywhere. No account, no sign-up.</p>
+    <div class="hp-toc" style="margin-top:8px">
+      <a href="#whales">◉ Whales</a><a href="#buybacks">↻ Buybacks</a><a href="#charts">↗ Charts</a><a href="#settings">⚙ Settings</a><a href="#extras">Extras</a><a href="#trouble">Troubleshooting</a>
+    </div>
+  </div>
+
+  <div class="hp-panel" id="whales">
+    <h2>◉ Whales — the watchlist</h2>
+    <p>Track any Hyperliquid wallet. Each row shows the wallet's total value, perp positions, spot balances, staking and chain balances, plus a small equity curve (sparkline) built from recorded history.</p>
+    <h3>Things you can do</h3>
+    <ul>
+      <li><b>+ Add wallet</b> — paste any <code>0x…</code> address, label it, choose what to track (perp, spot, staking, HyperEVM, Arbitrum)</li>
+      <li><b>Click a row</b> — opens the full detail: positions with liquidation distance, balances, all-time trading profile</li>
+      <li><b>Click a sparkline</b> — fullscreen equity curve for that wallet. History builds up the longer the app runs</li>
+      <li><b>Edit / delete</b> — hover a row for the action buttons</li>
+    </ul>
+    <h3>The right panel</h3>
+    <ul>
+      <li><b>Assistance Fund pipeline</b> — fees flow in as USDC, get market-converted to HYPE. Shows yield in, HYPE bought (24h / 7d)</li>
+      <li><b>Event feed</b> — live events: buyback fills, liquidation-risk warnings, big balance moves on tracked wallets</li>
+    </ul>
+  </div>
+
+  <div class="hp-panel" id="buybacks">
+    <h2>↻ Buybacks — the HYPE buyback tracker</h2>
+    <p>The Assistance Fund uses trading fees to market-buy HYPE every few seconds. This page is the exact ledger of that program — <b>fill-level exact since May 2025</b>, updated live as new fills land. Earlier history uses a calibrated price model (noted at the bottom).</p>
+    <h3>The stat cards</h3>
+    <ul>
+      <li><b>USD spent / HYPE accumulated</b> — all-time totals</li>
+      <li><b>Avg purchase cost</b> — the true average price the fund paid per HYPE</li>
+      <li><b>Today</b> — since 00:00 UTC. <b>Rolling 24h</b> — the exact last 24 hours, independent of midnight</li>
+      <li><b>% of max supply</b> — share of the 1 billion hard cap the fund holds</li>
+      <li><b>30d daily avg</b> — average daily spend over the last 30 calendar days</li>
+    </ul>
+    <h3>The charts</h3>
+    <ul>
+      <li><b>Click any chart</b> — fullscreen. Then: <b>mouse wheel = zoom</b> (centered on cursor), <b>drag = pan</b>, <b>double-click = reset</b>, or the +/−/reset buttons. Esc closes</li>
+      <li><b>Hover</b> — tooltip with exact values per day</li>
+      <li><b>⬇ csv</b> — downloads the full daily series for your own analysis</li>
+    </ul>
+  </div>
+
+  <div class="hp-panel" id="charts">
+    <h2>↗ Charts — every Hyperliquid market</h2>
+    <p>Full candlestick charts for <b>930+ assets</b>: crypto perps and spot, stocks (TSLA, NVDA, AAPL…), commodities (GOLD, SILVER, BRENTOIL), indexes (SP500), forex (EUR, JPY) and pre-IPO markets (SpaceX, OpenAI) — all keyless, all free.</p>
+    <h3>Things you can do</h3>
+    <ul>
+      <li><b>Search</b> — type any ticker. Matches across all exchanges-in-the-exchange, badged by dex. Arrow keys + Enter or click to pick</li>
+      <li><b>☆ star</b> — favorite the current asset; favorites become quick-jump chips under the bar</li>
+      <li><b>⊞ grid</b> — 2×2 mini-charts of your first four favorites; click one to zoom in</li>
+      <li><b>Intervals</b> 15m/1h/4h/1D, <b>ranges</b> 1D/1W/1M/6M — your choices are remembered</li>
+      <li><b>Crosshair</b> — move the mouse over the chart: exact OHLC + volume readout and price line</li>
+      <li><b>⬇ csv</b> — download the candles you're looking at</li>
+    </ul>
+    <p style="margin-top:6px">Note: long ranges with short candles are capped at 5000 candles (e.g. 15m reaches ~52 days) — the page tells you when a range is capped.</p>
+  </div>
+
+  <div class="hp-panel" id="settings">
+    <h2>⚙ Settings — controls + connection usage</h2>
+    <ul>
+      <li><b>Update interval</b> — how often wallets and buyback fills refresh (1 min to 24 h). Slower = fewer API calls. No buyback fills are ever lost even at 24h — the exchange keeps a ~9-day buffer and the app backfills gaps automatically</li>
+      <li><b>Connection usage</b> — live counters: calls per minute, per-endpoint breakdown, errors. whalewatch uses plain REST polling with <b>zero websockets</b> — you can see exactly what it costs. At 1-min polling it's roughly 4–6 calls/minute</li>
+    </ul>
+  </div>
+
+  <div class="hp-panel" id="extras">
+    <h2>Extras</h2>
+    <ul>
+      <li><b>♪ alerts</b> (top bar) — sound + desktop notification when a buyback fires or a tracked whale makes a big move. The browser asks permission once. Bright = on, dim = off</li>
+      <li><b>☾ theme</b> (sidebar bottom) — light/dark</li>
+      <li><b>Keyboard</b> — <span class="hp-kbd">1</span>–<span class="hp-kbd">5</span> switch pages, <span class="hp-kbd">/</span> jumps to the asset search on Charts</li>
+      <li><b>Quitting</b> — close the window, or use the quit control in the app. Launching again while running just focuses the same instance</li>
+    </ul>
+  </div>
+
+  <div class="hp-panel" id="trouble">
+    <h2>Troubleshooting</h2>
+    <h3>The app opens in the browser instead of its own window</h3>
+    <p>Windowed mode needs WebKitGTK. The .deb installer pulls it automatically — but if you installed with <code>dpkg -i</code>, dependencies don't auto-install. Fix: <code>sudo apt install gir1.2-webkit2-4.1</code>, then relaunch. Browser mode is fully functional either way — nothing is missing.</p>
+    <h3>Charts search is empty for a while after launch</h3>
+    <p>The asset scan runs in the background and caches to disk. First launch on a slow network can take seconds; charts themselves always load immediately regardless.</p>
+    <h3>"isn't responding" overlay</h3>
+    <p>The backend stopped — relaunch the app. The page reconnects by itself when it's back.</p>
+    <h3>Nothing opens / port trouble</h3>
+    <p>Reboot once, or close old copies — the app picks a free port automatically but a very old stuck copy can confuse things.</p>
+    <h3>Uninstalling</h3>
+    <p>App menu → <b>Uninstall Whalewatch</b>. Your watchlist and history live in <code>~/.local/share/whalewatch/</code> and are kept — delete that folder too for a complete wipe.</p>
+    <h3>Privacy</h3>
+    <p>whalewatch is read-only and local-only: it listens on 127.0.0.1 (your own computer), unreachable from the network. No telemetry, no accounts, no tracking.</p>
+  </div>
+</div>
+<script src="/static/shell.js" data-page="help"></script>
+</body></html>
