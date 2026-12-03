@@ -1,0 +1,127 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>chat</title>
+<script>try{var _t=new URLSearchParams(location.search).get("theme");document.documentElement.dataset.theme=(_t==="light"||_t==="dark")?_t:(localStorage.getItem("hl-dash-theme")||"dark")}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+<style>
+.ch-wrap{display:flex;flex-direction:column;height:100vh;box-sizing:border-box;padding:10px;gap:8px}
+.ch-head{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--dim)}
+.ch-head b{color:var(--txt)}
+.ch-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);display:inline-block}
+.ch-dot.on{background:var(--green)}
+.ch-feed{flex:1;overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.ch-msg{font-size:13px;line-height:1.45}
+.ch-msg .m-meta{font-size:11px;color:var(--dim);margin-bottom:1px}
+.ch-msg .m-name{color:var(--green);font-weight:600}
+.ch-msg.mine .m-name{color:#4c9be8}
+.ch-input{display:flex;gap:8px}
+.ch-input input{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--txt);padding:9px 12px;font-size:13px;font-family:inherit;outline:none}
+.ch-input input:focus{border-color:var(--green)}
+.ch-input button{background:var(--green);border:none;color:#000;border-radius:6px;padding:9px 18px;font-weight:700;cursor:pointer}
+.ch-setup{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:24px;max-width:420px;margin:12vh auto 0;text-align:center}
+.ch-setup h2{font-size:15px;margin-bottom:8px}
+.ch-setup p{font-size:12px;color:var(--dim);line-height:1.6;margin-bottom:14px}
+.ch-setup input{width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--border);border-radius:6px;color:var(--txt);padding:9px 12px;font-size:13px;margin-bottom:10px;font-family:inherit}
+.ch-setup button{background:var(--green);border:none;color:#000;border-radius:6px;padding:9px 22px;font-weight:700;cursor:pointer}
+.ch-sys{font-size:11px;color:var(--dim);text-align:center;font-style:italic}
+</style></head><body>
+<div class="ch-wrap" id="wrap" style="display:none">
+  <div class="ch-head">
+    <span class="ch-dot" id="dot"></span>
+    <span id="conn">connecting…</span> ·
+    <b>#whalewatch</b> · chatting as <b id="me"></b>
+    <span style="margin-left:auto;cursor:pointer" id="ren" title="change name">✎</span>
+  </div>
+  <div class="ch-feed" id="feed"></div>
+  <div class="ch-input">
+    <input id="inp" placeholder="message #whalewatch — be kind, no financial advice, never share keys" maxlength="500" autocomplete="off">
+    <button id="send">send</button>
+  </div>
+</div>
+<div class="ch-setup" id="setup" style="display:none">
+  <h2>whalewatch chat</h2>
+  <p>A free, open community channel for everyone running whalewatch. Powered by public nostr relays — no accounts, no servers of ours, no cost. Pick a display name and you're in. A key is generated locally on your machine; it only signs your chat messages.</p>
+  <input id="nm" maxlength="24" placeholder="display name">
+  <button id="go">join chat</button>
+</div>
+<script src="/static/nostrmini.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const RELAYS=["wss://relay.damus.io","wss://nos.lol","wss://relay.nostr.band"];
+const TAG="whalewatch";
+let sk=localStorage.getItem("ww-chat-key"), name=localStorage.getItem("ww-chat-name");
+const seen=new Set(); const socks=[];
+function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML}
+async function ensureKey(){ if(!sk){ sk=await NM.genKey(); localStorage.setItem("ww-chat-key",sk);} }
+function addMsg(ev){
+  if(seen.has(ev.id))return; seen.add(ev.id);
+  const ntag=(ev.tags.find(t=>t[0]==="n")||[])[1];
+  const who=ntag||ev.pubkey.slice(0,8);
+  const mine=ev.pubkey===NM.pubOf(sk);
+  const tm=new Date(ev.created_at*1000);
+  const hh=String(tm.getHours()).padStart(2,"0")+":"+String(tm.getMinutes()).padStart(2,"0");
+  const div=document.createElement("div");
+  div.className="ch-msg"+(mine?" mine":"");
+  div.innerHTML=`<div class="m-meta"><span class="m-name">${esc(who)}</span> · ${hh}</div>${esc(ev.content).replace(/\n/g,"<br>")}`;
+  const feed=$("feed"); feed.appendChild(div);
+  div.dataset.ts=ev.created_at;
+  [...feed.children].sort((a,b)=>(+a.dataset.ts||0)-(+b.dataset.ts||0)).forEach(c=>feed.appendChild(c));
+  feed.scrollTop=feed.scrollHeight;
+  while(feed.children.length>300)feed.firstChild.remove();
+}
+function sys(t){const d=document.createElement("div");d.className="ch-sys";d.textContent=t;$("feed").appendChild(d)}
+function connect(){
+  let up=0;
+  for(const url of RELAYS){
+    try{
+      const ws=new WebSocket(url); socks.push(ws);
+      ws.onopen=()=>{ up++; $("conn").textContent=up+" relay"+(up>1?"s":"")+" connected"; $("dot").classList.add("on");
+        ws.send(JSON.stringify(["REQ","ww",{kinds:[1],"#t":[TAG],limit:100}])); };
+      ws.onmessage=m=>{
+        try{ const d=JSON.parse(m.data);
+          if(d[0]==="EVENT"&&d[2]&&d[2].kind===1)addMsg(d[2]);
+        }catch(e){}
+      };
+      ws.onclose=()=>{ up--; if(up<=0){$("conn").textContent="disconnected — retrying";$("dot").classList.remove("on");} setTimeout(()=>{if(document.visibilityState!=="hidden")reconnect(url)},8000); };
+    }catch(e){}
+  }
+  setTimeout(()=>{ if(!seen.size) sys("no messages yet — say hi, you're early"); },6000);
+}
+function reconnect(url){
+  const i=socks.findIndex(s=>s.url===url); if(i>=0)socks.splice(i,1);
+  try{ const ws=new WebSocket(url); socks.push(ws);
+    ws.onopen=()=>ws.send(JSON.stringify(["REQ","ww",{kinds:[1],"#t":[TAG],limit:100}]));
+    ws.onmessage=m=>{try{const d=JSON.parse(m.data);if(d[0]==="EVENT"&&d[2]&&d[2].kind===1)addMsg(d[2]);}catch(e){}};
+    ws.onclose=()=>setTimeout(()=>reconnect(url),8000);
+  }catch(e){setTimeout(()=>reconnect(url),8000)}
+}
+async function post(){
+  const txt=$("inp").value.trim(); if(!txt)return;
+  const ev=await NM.signEvent({pubkey:NM.pubOf(sk),created_at:Math.floor(Date.now()/1000),kind:1,
+    tags:[["t",TAG],["n",name]],content:txt},sk);
+  const msg=JSON.stringify(["EVENT",ev]);
+  let sent=0; for(const ws of socks)if(ws.readyState===1){ws.send(msg);sent++;}
+  if(sent)addMsg(ev); else sys("not connected — message not sent");
+  $("inp").value="";
+}
+async function boot(){
+  await ensureKey();
+  if(!name){ $("setup").style.display="block"; $("nm").focus();
+    $("go").onclick=()=>{ const v=$("nm").value.trim().slice(0,24); if(!v)return;
+      name=v; localStorage.setItem("ww-chat-name",v); $("setup").style.display="none"; start(); };
+    $("nm").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+    return;
+  }
+  start();
+}
+function start(){
+  $("wrap").style.display="flex"; $("me").textContent=name; connect();
+  $("send").onclick=post;
+  $("inp").onkeydown=e=>{if(e.key==="Enter")post()};
+  $("inp").focus();
+  $("ren").onclick=()=>{ const v=prompt("display name",name); if(v&&v.trim()){name=v.trim().slice(0,24);localStorage.setItem("ww-chat-name",name);$("me").textContent=name;} };
+}
+boot();
+</script>
+<script src="/static/shell.js" data-page="chat"></script>
+</body></html>

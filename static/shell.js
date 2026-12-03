@@ -25,6 +25,7 @@
       <a class="sh-link" data-nav="charts" href="/charts"><span class="ic">↗</span><span class="lbl">Charts</span></a>
       <div class="sh-grp">System</div>
       <a class="sh-link" data-nav="settings" href="/settings"><span class="ic">⚙</span><span class="lbl">Settings</span></a>
+      <a class="sh-link" data-nav="chat" href="/chat"><span class="ic">✎</span><span class="lbl">Chat</span></a>
       <a class="sh-link" data-nav="help" href="/help"><span class="ic">?</span><span class="lbl">Help</span></a>
     </nav>
     <div class="sh-foot">
@@ -166,7 +167,7 @@
   document.addEventListener("keydown", e => {
     const typing = /input|textarea/i.test((document.activeElement||{}).tagName||"");
     if(typing || e.ctrlKey || e.metaKey || e.altKey) return;
-    const pages = {"1": "/", "2": "/buybacks", "3": "/charts", "4": "/settings", "5": "/help"};
+    const pages = {"1": "/", "2": "/buybacks", "3": "/charts", "4": "/settings", "5": "/help", "6": "/chat"};
     if(pages[e.key] && location.pathname !== pages[e.key])
       location.href = pages[e.key];
   });

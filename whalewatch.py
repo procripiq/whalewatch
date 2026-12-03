@@ -39,7 +39,7 @@ else:
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
 DATA = Path(os.environ.get("WHALEWATCH_DATA", HOME_DATA / "data"))
 STATIC = RES_DIR / "static"
-VERSION = "1.0.9"
+VERSION = "1.1.0"
 HL = "https://api.hyperliquid.xyz/info"
 HD_BASE = "https://api.hypedexer.com"
 HD_ENV = Path.home() / ".config" / "hypedexer.env"
@@ -1333,6 +1333,8 @@ class H(BaseHTTPRequestHandler):
                 return self._file(STATIC / "settings.html")
             if p in ("/help", "/help.html"):
                 return self._file(STATIC / "help.html")
+            if p in ("/chat", "/chat.html"):
+                return self._file(STATIC / "chat.html")
             if p == "/api/state":
                 return self._json(api_state())
             if p == "/api/ping":

@@ -1,5 +1,5 @@
 Package: whalewatch
-Version: 1.0.9
+Version: 1.1.0
 Section: net
 Priority: optional
 Architecture: amd64
