@@ -34,6 +34,11 @@ else:
 # data drop to the XDG dir instead of dying on first write
 if os.access(RUN_DIR, os.W_OK):
     HOME_DATA = RUN_DIR
+elif sys.platform == "win32":
+    HOME_DATA = Path(os.environ.get(
+        "APPDATA", Path.home() / "AppData" / "Roaming")) / "whalewatch"
+elif sys.platform == "darwin":
+    HOME_DATA = Path.home() / "Library" / "Application Support" / "whalewatch"
 else:
     HOME_DATA = Path(os.environ.get(
         "XDG_DATA_HOME", Path.home() / ".local" / "share")) / "whalewatch"
@@ -1434,6 +1439,22 @@ class H(BaseHTTPRequestHandler):
                 pass
 
 
+def _open_external(uri):
+    """hand a URL to the system browser, any platform."""
+    import subprocess
+    try:
+        if sys.platform == "win32":
+            os.startfile(uri)                      # noqa: S606 — user URL
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", uri],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["xdg-open", uri],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("WHALEWATCH_PORT", "8899"))
     for i, a in enumerate(sys.argv):
@@ -1488,6 +1509,34 @@ if __name__ == "__main__":
         os.environ.setdefault("GDK_BACKEND", "x11")
         os.environ.setdefault(
             "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
+        if sys.platform in ("win32", "darwin"):
+            # native webviews on these platforms are chromium/webkit-wk —
+            # solid, unlike the Linux WebKitGTK mess. pywebview is fine here.
+            try:
+                import webview
+                threading.Thread(target=httpd.serve_forever,
+                                 daemon=True).start()
+
+                class _Api:
+                    def open_url(self, uri):
+                        _open_external(uri)
+
+                win = webview.create_window(
+                    "whalewatch", f"http://127.0.0.1:{port}",
+                    width=1440, height=900, min_size=(960, 600),
+                    js_api=_Api())
+                webview.start()
+                os._exit(0)
+            except Exception as e:
+                print(f"windowed mode unavailable ({e}) — using browser")
+                try:
+                    os.makedirs(DATA, exist_ok=True)
+                    with open(os.path.join(DATA, "launch.log"), "a") as f:
+                        f.write(f"{time.ctime()} windowed failed: {e}\n")
+                except Exception:
+                    pass
+                # fall through — the GTK attempt below no-ops instantly
+                # on non-Linux and normal browser mode takes over
         try:
             # drive WebKitGTK directly — pywebview's injected bridge was
             # implicated in page scripts dying inside the window while
@@ -1522,10 +1571,7 @@ if __name__ == "__main__":
                         uri = ""
                     if uri and not uri.startswith(("http://127.0.0.1", "http://localhost")):
                         decision.ignore()
-                        import subprocess
-                        subprocess.Popen(["xdg-open", uri],
-                                         stdout=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL)
+                        _open_external(uri)
                         return True
                 return False
             wv.connect("decide-policy", _policy)

@@ -163,6 +163,16 @@
   };
   paintBell();
 
+  /* ---------- pywebview external-link bridge (win/mac windowed mode) ---------- */
+  document.addEventListener("click", e => {
+    if(!window.pywebview || !window.pywebview.api) return;
+    const a = e.target.closest && e.target.closest('a[target="_blank"]');
+    if(!a || !a.href) return;
+    if(a.href.startsWith("http://127.0.0.1") || a.href.startsWith("http://localhost")) return;
+    e.preventDefault();
+    window.pywebview.api.open_url(a.href);
+  }, true);
+
   /* ---------- keyboard navigation: 1-4 switch pages when not typing ---------- */
   document.addEventListener("keydown", e => {
     const typing = /input|textarea/i.test((document.activeElement||{}).tagName||"");
