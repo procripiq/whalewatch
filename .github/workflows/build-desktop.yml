@@ -1,0 +1,65 @@
+name: build desktop apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install build deps
+        run: python -m pip install --upgrade pyinstaller pywebview pyobjc
+      - name: build
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --name whalewatch \
+            --add-data "static:static" --add-data "whales.toml:." \
+            --collect-all webview whalewatch.py
+      - name: package
+        run: |
+          cd dist
+          # --windowed on macos produces whalewatch.app — zip the bundle
+          if [ -d whalewatch.app ]; then
+            zip -qry ../whalewatch-macos-arm64.zip whalewatch.app
+          else
+            mkdir -p Whalewatch && cp whalewatch Whalewatch/ 2>/dev/null || true
+            cp ../README.md Whalewatch/ 2>/dev/null || true
+            zip -qry ../whalewatch-macos-arm64.zip Whalewatch
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whalewatch-macos-arm64
+          path: whalewatch-macos-arm64.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install build deps
+        run: python -m pip install --upgrade pyinstaller pywebview pythonnet pywin32
+      - name: build
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --name whalewatch `
+            --add-data "static;static" --add-data "whales.toml;." `
+            --hidden-import clr --collect-all webview whalewatch.py
+        shell: pwsh
+      - name: package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Whalewatch | Out-Null
+          Copy-Item dist\whalewatch.exe Whalewatch\
+          Copy-Item README.md Whalewatch\ -ErrorAction SilentlyContinue
+          Compress-Archive -Path Whalewatch -DestinationPath whalewatch-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whalewatch-windows-x86_64
+          path: whalewatch-windows-x86_64.zip
